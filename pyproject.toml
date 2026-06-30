@@ -37,6 +37,10 @@ dev = ["build", "twine", "ruff"]
 minimum-version = "build-system.requires"
 build-dir = "build/{wheel_tag}"
 wheel.py-api = "cp312"  # STABLE_ABI module -> one wheel per minor is not needed
+# csrc/nuklear_ext_generated.inc is generated (gitignored) and regenerated at
+# build time by CMake when libclang is present. Force-include it in the sdist so
+# end users building from the sdist without python3-clang can still compile.
+sdist.include = ["csrc/nuklear_ext_generated.inc"]
 
 [tool.scikit-build.wheel.packages]
 pynuklear = "src/pynuklear"

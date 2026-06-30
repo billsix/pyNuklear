@@ -5,3 +5,7 @@ dist/
 **/__pycache__/
 **/*.so
 *.egg-info/
+# Generated files: force the image build to regenerate them (libclang is in the
+# image) rather than baking in a possibly-stale host copy.
+csrc/nuklear_ext_generated.inc
+tools/gen_demo_samples/*.gen.py

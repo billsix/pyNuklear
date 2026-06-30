@@ -46,6 +46,8 @@ COPY pyproject.toml CMakeLists.txt README.md /pyNuklear/
 COPY csrc    /pyNuklear/csrc
 COPY contrib /pyNuklear/contrib
 COPY src     /pyNuklear/src
+COPY tools   /pyNuklear/tools
+
 RUN export VIRTUAL_ENV_DISABLE_PROMPT=1 && source /venv/bin/activate && \
     cd /pyNuklear && uv pip install --python $(which python) --no-build-isolation -e .
 

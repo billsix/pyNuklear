@@ -40,6 +40,27 @@ and keeps the source-location widget-id trick. (Earlier versions used a
 hand-written `ctypes` layer over a `setup.py`-built extension; that was replaced
 by the nanobind build.)
 
+### The bindings are generated from nuklear.h
+
+Most of the ~230 function bindings are **generated**, not hand-written.
+`tools/gen_bindings.py` parses `contrib/nuklear/nuklear.h` with **libclang** and
+emits `csrc/nuklear_ext_generated.inc` (the simple functions); `nuklear_ext.cpp`
+hand-writes only the value structs, the GLFW backend, and the ~11 functions that
+need special shapes (out-params returning tuples, the `str`-based `edit_string`,
+`nk_combo`, …). The generated `.inc` is **gitignored and regenerated at build
+time** by CMake when `python3-clang` is available (and is shipped in the sdist for
+users who don't have libclang). So building from source effectively needs
+`python3-clang` — except when building from an sdist that already ships the file.
+
+```sh
+make generate          # regenerate the .inc from nuklear.h (in-container)
+make check-generated   # assert it's up to date with nuklear.h
+```
+
+`tools/gen_demo.py` is a companion that transliterates a Nuklear example C file
+into a Python demo (`make gen-demo SRC=/path/to/overview.c FUNC=overview`); see
+`tools/gen_demo_samples/` for example output.
+
 ## Installation
 
 Requires a C/C++ compiler, CMake, GLFW development headers, and the Python build
@@ -134,7 +155,12 @@ pyNuklear/
 ├── requirements.txt
 ├── csrc/
 │   ├── nuklear_impl.c             # Nuklear + gl3w + GLFW/GL3 backend (compiled as C)
-│   └── nuklear_ext.cpp            # the nanobind bindings (compiled as C++)
+│   ├── nuklear_ext.cpp            # curated nanobind bindings (structs, overrides, backend)
+│   └── nuklear_ext_generated.inc  # GENERATED from nuklear.h (gitignored, built by CMake)
+├── tools/
+│   ├── gen_bindings.py            # libclang -> the generated .inc
+│   ├── gen_demo.py                # libclang -> a Python demo from a Nuklear example .c
+│   └── gen_demo_samples/          # example gen_demo.py output
 ├── src/pynuklear/
 │   ├── __init__.py                # re-exports nuklear.*
 │   ├── nuklear.py                 # Python API over _nuklearc (enums, NuklearContext)

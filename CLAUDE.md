@@ -37,6 +37,74 @@ declaring every function's `arglist`/`restype`) over a `setup.py`-built
 removed once the nanobind build's GUI demo was verified. Only GL3 is built; the
 `nuklear_glfw_gl2.h` backend header is still vendored but unused.
 
+## Binding generation (the bindings are mostly generated from nuklear.h)
+
+The function bindings are **not** all hand-written. The split (tasks 06/07):
+
+- **`tools/gen_bindings.py`** parses `contrib/nuklear/nuklear.h` with **libclang
+  (`clang.cindex`)** and emits one `m.def(...)` per *auto-bindable* function into
+  **`csrc/nuklear_ext_generated.inc`**, which `nuklear_ext.cpp` `#include`s inside
+  `NB_MODULE`. "Auto-bindable" = every param/return is a scalar, `const char*`, a
+  bound value struct, `nk_context*`, or an `enum nk_*` (passed from Python as an
+  int and cast back at the call site). ~208 functions; ~232 total bound.
+- **`csrc/nuklear_ext.cpp` is curated-only:** the value-struct `nb::class_`es, the
+  GLFW/GL3 backend, the `nkWrapper_*` shims, and the **~11 complex functions** the
+  generator can't express. Its name list MUST match `gen_bindings.py`'s
+  `OVERRIDES` set so nothing is double-defined.
+
+**The "hard cases" (`OVERRIDES`) — read this before swapping the generator (e.g.
+to SWIG, pybind11, cffi, …).** Any binding approach has to handle these the same
+way the curated C++ does, because they define the *Python API contract*:
+
+- **Out-param widgets** return a tuple in Python, not via a C pointer:
+  `nk_checkbox_label`/`nk_selectable_label`/`nk_slider_int`/`nk_slider_float`/
+  `nk_progress`/`nk_property_int`/`nk_property_float`/`nk_tree_state_push` →
+  `(changed, new_value)` (or just the value). (SWIG: `%apply int *OUTPUT` / typemaps.)
+- **`nk_edit_string`** takes/returns a Python `str` (not a `char*` buffer), and its
+  filter is an **integer id** (`filter_default`=0 …) resolved by `filter_table()`
+  in C++ — we never round-trip a C function pointer through Python.
+- **`nk_combo`** takes a Python `list[str]` (C wants `const char**`).
+- **`nk_layout_row`** takes a Python `list[float]` (C wants `const float*` + count).
+- **Widget-id hash:** `nk_tree_push`/`nk_tree_image_push` are C *macros* that bake
+  in `__FILE__`/`__LINE__`. We expose the underlying `nk_tree_push_hashed` and the
+  **Python** layer supplies the caller's filename+line via `callerFrameInfo()`
+  (see `nuklear.py`). Any generator must preserve this — it's how Nuklear gives
+  widgets stable identity, and it lives in Python on purpose.
+- **GLFW window bridge:** pyglfw hands us a window *pointer*; `nk_glfw3_init` is
+  bound to take its integer address (`uintptr_t`) and `reinterpret_cast`s it.
+- **Struct-tag shadowing:** `nk_vec2`/`nk_rect`/… are also constructor *functions*
+  in C, so C++ needs the `NkVec2 = struct nk_vec2` aliases (see above).
+- **Enums + composed flags** (`EditTypes`, `PanelSet`, `TextAlign`, `WidgetStates`)
+  are kept **hand-written in `nuklear.py`** — several are OR-combinations that don't
+  map 1:1 to a C enum, so generating them is low-value / high-drift. A future
+  generator could emit the straightforward C enums but should leave the composites.
+
+**libclang gotchas that bit us (will bite any clang-based tool):**
+- Parsing a demo/example `.c` *standalone* is wrong — they're meant to be
+  `#include`d after the system headers + nuklear.h. Parse a **wrapper TU** that
+  `#include`s those then the target file (see `gen_demo.py`).
+- libclang via `cindex` does **not** auto-add clang's builtin header dir
+  (`stddef.h`/`stdarg.h`); without `-isystem $(clang -print-resource-dir)/include`,
+  `size_t` is undeclared and clang's error recovery **silently drops whole
+  statements** (we lost an entire for-loop this way).
+- `nk_byte*`/`unsigned char*` are not strings; non-const `char*` are output
+  buffers (don't auto-bind); the `...fv` va_list siblings parse as implicit-int
+  params named `va_list` (no `<stdarg.h>`). All are skipped.
+
+**`tools/gen_demo.py`** is the companion transpiler (task 07): libclang →
+Python demo from a Nuklear example C file. Handles the UI/control-flow subset and
+emits `# UNSUPPORTED` markers (never silently-wrong Python) for the rest; ~79% on
+overview.c. The hand-port `src/pynuklear/demo/overview.py` is still the working
+demo and was NOT replaced.
+
+**Generated files are gitignored, regenerated at build time.** `nuklear_ext_generated.inc`
+is produced by CMake (custom command running `gen_bindings.py`) when `python3-clang`
+is present, and **shipped in the sdist** (`pyproject.toml` `sdist.include`) so users
+without libclang can still build; if it's missing AND libclang is absent, CMake
+errors clearly. So **libclang is effectively a build-time dependency now** (the
+image installs `python3-clang`). `make generate` / `make check-generated` /
+`make gen-demo SRC=… FUNC=…` drive these by hand.
+
 ## Code map
 
 - `src/pynuklear/nuklear.py` — the Python surface. Re-exports the native struct

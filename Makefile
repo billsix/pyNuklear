@@ -98,11 +98,16 @@ check-generated: image ## (container) assert the generated bindings are up to da
 		    fi'
 
 .PHONY: gen-demo
-gen-demo: image ## (container) transpile a Nuklear C example -> Python: make gen-demo SRC=/path/to/overview.c FUNC=overview
+gen-demo: ## (container) transpile a Nuklear C example -> Python: make gen-demo SRC=/path/to/overview.c FUNC=overview
+	@test -n "$(SRC)" && test -n "$(FUNC)" || { \
+		echo "usage: make gen-demo SRC=/abs/path/to/example.c FUNC=function_name"; \
+		echo "  (SRC must be an absolute path to a Nuklear example .c; FUNC its function)"; \
+		exit 1; }
+	$(MAKE) image
 	$(CONTAINER_CMD) run --rm \
 		--entrypoint /bin/bash \
 		$(FILES_TO_MOUNT) \
-		-v $(dir $(abspath $(SRC))):/examples:Z \
+		-v $(dir $(abspath $(SRC))):/examples:ro,Z \
 		$(CONTAINER_NAME) \
 		-c 'cd /pyNuklear && python3 tools/gen_demo.py /examples/$(notdir $(SRC)) $(FUNC)'
 
@@ -152,6 +157,7 @@ dist: image ## Build sdist + (local) wheel INSIDE the container -> $(DIST_DIR)
 		--entrypoint /bin/bash \
 		$(CONTAINER_NAME) \
 		-c 'set -e; source /venv/bin/activate; cd /pyNuklear; \
+		    python tools/gen_bindings.py; \
 		    python -m build --no-isolation --outdir /dist'
 
 .PHONY: upload
