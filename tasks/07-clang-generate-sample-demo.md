@@ -1,8 +1,58 @@
 # Auto-generate the sample Python demo from the C example program
 
-**Status:** proposed — not started (needs go-ahead before implementation)
-**Created:** 2026-06-30
+**Status:** done — `tools/gen_demo.py` (libclang) transliterates a Nuklear C
+example into a Python demo driving the generated bindings. All four upstream
+examples produce VALID Python; coverage: overview 79%, calculator 78%,
+node_editor 77%, style 23% (style is mostly struct-field writes). Unsupported C
+constructs are emitted as visible `# UNSUPPORTED` markers — never silently-wrong.
+**Completed:** 2026-06-30
 **Depends on:** 06 (reuses the clang-parsed API model + the binding name mapping)
+
+## What was built / verified (2026-06-30, done autonomously overnight)
+
+- **`tools/gen_demo.py`** — parses a Nuklear example with libclang (via a wrapper
+  TU that `#include`s the system headers + nuklear.h + the example, mirroring the
+  real build, plus clang's builtin-header dir so `size_t` etc. resolve — without
+  this clang's error-recovery silently drops whole statements) and walks the
+  function body, emitting Python.
+- **Handled subset:** `nk_*` calls → `nuklear.<method>(...)` (ctx dropped);
+  `nk_rect(...)`/`nk_vec2(...)` → `nk.Rect/Vec2`; `NK_*` constants → the matching
+  `nk.<Enum>.<member>.value` (introspected from the installed package, so only
+  real members are emitted); if / else-if (as nested `else:`+`if`) / `for(i=…;i<N;++i)`
+  → `range` / while / continue / break / return; scalar+string locals;
+  arithmetic/comparison/logical ops; the ternary operator; Python-keyword-safe
+  identifiers (`in` → `in_`); `nk_true`/`nk_false` → 1/0.
+- **The `nk_tree_push` macro** (the dominant control structure in overview.c) is
+  special-cased from source text → `nuklear.tree_push(type, title, state)`,
+  recovering the whole tree-section body (it maps 1:1 onto the Python API, which
+  redoes the widget-id hash via `callerFrameInfo`).
+- **Fail-loud, never silently wrong:** pointer aliasing/out-params, char buffers,
+  `switch`, `sprintf`, struct-field assignment, and any garbled operator-token
+  recovery become `# UNSUPPORTED: <c source>` lines (+ a `pass` so blocks stay
+  valid). A coverage report prints to stderr. Output always compiles
+  (`py_compile`-checked for all four examples).
+- **Artifacts:** `tools/gen_demo_samples/{calculator,overview}.gen.py` (+ README)
+  committed as demonstrations; `make gen-demo SRC=… FUNC=…` runs it in-container.
+
+## Decisions taken (Bill asleep)
+
+- **Targeted overview.c** (the task's primary target; have the hand-port to sanity
+  -check against) plus calculator/node_editor/style to exercise breadth.
+- **Did NOT overwrite the working hand-port** `src/pynuklear/demo/overview.py` — the
+  generated output is 79% (out-param widgets like slider/property/checkbox, which
+  return tuples in pyNuklear, are the flagged remainder). Finishing a *runnable*
+  generated overview is the "small diff to finish" the task anticipates; left as
+  follow-up rather than risk the working demo.
+- **Scoped the transpiler to the UI/control-flow subset** and made it fail loud,
+  exactly per this doc's "90% generated, small diff; fail loudly on the rest."
+
+## Follow-up (not done tonight)
+
+- Box-analysis for address-taken locals (`int *p = &x`) would let pointer-heavy
+  examples like calculator run; out-param widgets need mapping to pyNuklear's
+  tuple-returning wrappers to finish a runnable overview.
+- `make gen-demo` needs the example `.c` on a host path (Nuklear examples aren't
+  vendored into pyNuklear); the committed samples show the output without it.
 
 ## Goal
 

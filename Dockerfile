@@ -21,6 +21,7 @@ RUN --mount=type=cache,target=/var/cache/libdnf5 \
                    mesa-libGL-devel \
                    ninja-build \
                    python3 \
+                   python3-clang \
                    python3-devel \
                    python3-pip \
                    ruff \

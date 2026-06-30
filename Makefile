@@ -74,6 +74,38 @@ demo: image ## Build + run the GLFW/OpenGL3 demo (needs a host display)
 		$(CONTAINER_NAME) \
 		/demo.sh
 
+.PHONY: generate
+generate: image ## (container) regenerate csrc/nuklear_ext_generated.inc from nuklear.h (libclang)
+	$(CONTAINER_CMD) run --rm \
+		--entrypoint /bin/bash \
+		$(FILES_TO_MOUNT) \
+		$(CONTAINER_NAME) \
+		-c 'cd /pyNuklear && python3 tools/gen_bindings.py'
+
+.PHONY: check-generated
+check-generated: image ## (container) assert the generated bindings are up to date with nuklear.h
+	$(CONTAINER_CMD) run --rm \
+		--entrypoint /bin/bash \
+		$(FILES_TO_MOUNT) \
+		$(CONTAINER_NAME) \
+		-c 'set -e; cd /pyNuklear; cp csrc/nuklear_ext_generated.inc /tmp/before.inc; \
+		    python3 tools/gen_bindings.py; \
+		    if diff -u /tmp/before.inc csrc/nuklear_ext_generated.inc; then \
+		        echo "generated bindings are up to date"; \
+		    else \
+		        cp /tmp/before.inc csrc/nuklear_ext_generated.inc; \
+		        echo "ERROR: csrc/nuklear_ext_generated.inc is stale -- run make generate"; exit 1; \
+		    fi'
+
+.PHONY: gen-demo
+gen-demo: image ## (container) transpile a Nuklear C example -> Python: make gen-demo SRC=/path/to/overview.c FUNC=overview
+	$(CONTAINER_CMD) run --rm \
+		--entrypoint /bin/bash \
+		$(FILES_TO_MOUNT) \
+		-v $(dir $(abspath $(SRC))):/examples:Z \
+		$(CONTAINER_NAME) \
+		-c 'cd /pyNuklear && python3 tools/gen_demo.py /examples/$(notdir $(SRC)) $(FUNC)'
+
 .PHONY: format
 format: image ## (container) ruff check --fix + ruff format over the Python source
 	$(CONTAINER_CMD) run --rm \

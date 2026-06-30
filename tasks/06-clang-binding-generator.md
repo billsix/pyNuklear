@@ -1,10 +1,48 @@
 # Auto-generate the bindings by parsing the C API with clang
 
-**Status:** proposed — not started (needs go-ahead before implementation)
-**Created:** 2026-06-30
+**Status:** done — `tools/gen_bindings.py` (libclang) generates 208 simple function
+bindings into `csrc/nuklear_ext_generated.inc`; curated `nuklear_ext.cpp` keeps the
+structs + 11 complex overrides + backend and `#include`s it. Builds, smoke-tests,
+and the full headless demo all pass; 232 total bound functions (was 128 hand-written).
+**Completed:** 2026-06-30
 **Depends on:** 01 (the generator emits nanobind bindings — it must target the final binding style)
 **Blocks:** 07 (the sample-program generator reuses this tool's parsed API model)
-**Note:** "after those are done" per Bill — this is the last group of work, started once 01–05 land.
+
+## What was built / verified (2026-06-30, done autonomously overnight)
+
+- **`tools/gen_bindings.py`** — parses `contrib/nuklear/nuklear.h` with
+  `clang.cindex`, classifies each `nk_*` function, and emits one `m.def(...)` per
+  *auto-bindable* function (every param/return is a scalar, `const char*`, a bound
+  value struct, `nk_context*`, or an `enum nk_*` passed as int + cast at the call
+  site). Deterministic (sorted); verified byte-identical across runs.
+- **`csrc/nuklear_ext_generated.inc`** (committed) — 208 generated defs.
+- **`csrc/nuklear_ext.cpp`** refactored to *curated only*: value structs, the 11
+  complex functions (out-params/`char**`/str-based `edit_string` — all have
+  pointer params so the generator skips them), the `nkWrapper_*` shims, and the
+  GLFW/GL3 backend, plus `#include "nuklear_ext_generated.inc"` inside NB_MODULE.
+  The generator's `OVERRIDES` set names the curated functions so they're never
+  double-defined.
+- **Coverage went UP**: 232 functions now bound vs 128 hand-written before.
+- `make generate` (regenerate in-container) + `make check-generated` (assert
+  up-to-date) targets added. `python3-clang` added to the Dockerfile (and to
+  runClaudeInContainer's).
+- Bugs found + fixed while building: `nk_byte*`/`unsigned char*` aren't strings;
+  non-const `char*` output buffers aren't auto-bound; the `...fv` va_list siblings
+  parse as implicit-int `va_list`-named params (no `<stdarg.h>`) → skipped.
+
+## Decisions taken (Bill asleep; per "make the decisions yourself")
+
+- **Did not break the working build:** backed up the hand-written bindings, only
+  switched to generated after compile + smoke + demo all passed.
+- **Commit generated output** + `check-generated`, mirroring geometricalgebra's
+  generator pattern (rather than generate-at-build-time).
+- **Split, not full replacement:** generator emits the bulk simple defs (.inc);
+  the irreducibly-complex functions stay curated C++ in `nuklear_ext.cpp` (the
+  task doc explicitly blesses "a partial generator + small override file").
+- **Enums/`NuklearContext` left hand-written** in `nuklear.py` — they're a small,
+  stable, API-defining surface (incl. composed enums like `EditTypes`/`PanelSet`
+  that don't map 1:1 to a C enum). Generating them is lower value / higher API-drift
+  risk; deferred. (Noted as the one piece of "extract enums" not auto-generated.)
 
 ## Goal
 
