@@ -15,6 +15,20 @@ GNUPG_FILE := $(HOME)/.gnupg
 GNUPG_REAL_PATH := $(shell readlink -f $(GNUPG_FILE))
 GNUPG_MOUNT := $(shell if [ -d $(GNUPG_REAL_PATH) ]; then echo "-v $(GNUPG_REAL_PATH):/root/.gnupg:Z" ; fi)
 
+# Mount ~/.pypirc (read-only) into the upload targets when it exists, so twine
+# reads your saved PyPI/TestPyPI tokens and uploads without prompting.
+PYPIRC_FILE := $(HOME)/.pypirc
+PYPIRC_REAL_PATH := $(shell readlink -f $(PYPIRC_FILE))
+PYPIRC_MOUNT := $(shell if [ -f $(PYPIRC_REAL_PATH) ]; then echo "-v $(PYPIRC_REAL_PATH):/root/.pypirc:ro,z" ; fi)
+
+DIST_DIR ?= $(CURDIR)/dist
+VERSION := $(shell python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+
+# `make upload VERBOSE=1` (or upload-test / release) appends --verbose to twine,
+# which prints the server's exact reason for e.g. a 403.
+VERBOSE ?=
+TWINE_VERBOSE := $(if $(VERBOSE),--verbose)
+
 FILES_TO_MOUNT = -v $(shell pwd):/pyNuklear/:Z \
 		-v ./entrypoint/shell.sh:/shell.sh:Z \
 		-v ./entrypoint/demo.sh:/demo.sh:Z \
@@ -75,6 +89,76 @@ image-export: ## export the OCI image to a timestamped tar in the repo root
 .PHONY: image-import
 image-import: ## import an OCI image tar: make image-import FILE=foo.tar
 	$(CONTAINER_CMD) load -i $(FILE)
+
+# ---------------------------------------------------------------------------
+# Packaging / release  (mirrors geometricalgebra's dist/upload/release flow)
+#
+# IMPORTANT -- pyNuklear ships a BINARY extension, unlike the pure-Python gacalc:
+#   * `make dist` builds the sdist plus a wheel tagged for THIS machine's Python
+#     and platform (e.g. cp314-...-linux_x86_64). That wheel is fine for local
+#     `pip install dist/*.whl` testing, but PyPI/TestPyPI REJECT plain
+#     linux_<arch> wheels -- only manylinux/musllinux wheels are accepted.
+#   * So from a dev host, the PyPI-uploadable artifact here is the SDIST. The
+#     per-platform binary wheels (Linux manylinux, macOS, Windows) are produced
+#     and published by CI via cibuildwheel -- see tasks/05-github-actions-wheels.md.
+#   * `upload`/`release` below therefore upload ONLY the sdist ($(DIST_DIR)/*.tar.gz).
+#     Use `upload-test` first to rehearse against TestPyPI.
+#
+# Auth uses an API token (TWINE_USERNAME=__token__), resolved in order: (1) your
+# ~/.pypirc -- mounted read-only when present (PYPIRC_MOUNT); (2) `export
+# TWINE_PASSWORD=pypi-...` on the host (passed through); (3) pasted at the prompt.
+# A 403 is almost always account-side (unverified email, or a token for the wrong
+# index) -- re-run with VERBOSE=1 for the server's exact reason.
+# ---------------------------------------------------------------------------
+.PHONY: dist
+dist: image ## Build sdist + (local) wheel INSIDE the container -> $(DIST_DIR)
+	mkdir -p $(DIST_DIR)
+	rm -f $(DIST_DIR)/*.whl $(DIST_DIR)/*.tar.gz   # drop stale builds
+	$(CONTAINER_CMD) run --rm \
+		-v $(CURDIR):/pyNuklear:Z \
+		-v $(DIST_DIR):/dist:Z \
+		--entrypoint /bin/bash \
+		$(CONTAINER_NAME) \
+		-c 'set -e; source /venv/bin/activate; cd /pyNuklear; \
+		    python -m build --no-isolation --outdir /dist'
+
+.PHONY: upload
+upload: dist ## (container) twine check + token upload of the SDIST to PyPI
+	$(CONTAINER_CMD) run --rm -it \
+		-v $(DIST_DIR):/dist:Z \
+		$(PYPIRC_MOUNT) \
+		-e TWINE_USERNAME=__token__ \
+		-e TWINE_PASSWORD \
+		--entrypoint /bin/bash \
+		$(CONTAINER_NAME) \
+		-c 'source /venv/bin/activate; twine check /dist/*.tar.gz && twine upload $(TWINE_VERBOSE) /dist/*.tar.gz'
+
+.PHONY: upload-test
+upload-test: dist ## (container) upload the SDIST to TestPyPI to rehearse the flow
+	$(CONTAINER_CMD) run --rm -it \
+		-v $(DIST_DIR):/dist:Z \
+		$(PYPIRC_MOUNT) \
+		-e TWINE_USERNAME=__token__ \
+		-e TWINE_PASSWORD \
+		--entrypoint /bin/bash \
+		$(CONTAINER_NAME) \
+		-c 'source /venv/bin/activate; twine check /dist/*.tar.gz && twine upload $(TWINE_VERBOSE) --repository testpypi /dist/*.tar.gz'
+
+.PHONY: release
+release: dist ## (host) version-tag guard + (container) sdist upload + (host) git tag
+	@git rev-parse "v$(VERSION)" >/dev/null 2>&1 \
+		&& { echo "tag v$(VERSION) already exists -- bump version in pyproject.toml"; exit 1; } \
+		|| true
+	$(CONTAINER_CMD) run --rm -it \
+		-v $(DIST_DIR):/dist:Z \
+		$(PYPIRC_MOUNT) \
+		-e TWINE_USERNAME=__token__ \
+		-e TWINE_PASSWORD \
+		--entrypoint /bin/bash \
+		$(CONTAINER_NAME) \
+		-c 'source /venv/bin/activate; twine check /dist/*.tar.gz && twine upload $(TWINE_VERBOSE) /dist/*.tar.gz'
+	git tag "v$(VERSION)"
+	@echo "Released $(VERSION). Push the tag with:  git push origin v$(VERSION)"
 
 .PHONY: help
 help:

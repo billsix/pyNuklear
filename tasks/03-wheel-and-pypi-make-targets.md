@@ -1,9 +1,31 @@
 # Wheel build + PyPI upload as make targets (geometricalgebra-style)
 
-**Status:** proposed — not started (needs go-ahead before implementation)
+**Status:** done — `dist`/`upload`/`upload-test`/`release` targets added (GA-style);
+`python -m build` produces an sdist + an abi3 wheel, sdist is self-rebuildable,
+wheel installs + imports in a clean venv, `twine check` passes on both.
 **Created:** 2026-06-30
 **Depends on:** 02 (needs the image + Makefile + pyproject.toml), 01 (builds the nanobind extension)
 **Related:** 05 (cross-platform wheels come from CI, not from these local targets)
+
+## What was built / verified (2026-06-30)
+
+- Makefile targets: `dist` (sdist + local wheel into `$(DIST_DIR)` via `python -m
+  build --no-isolation` inside the container), `upload`/`upload-test`/`release`
+  (twine, `TWINE_USERNAME=__token__`, `~/.pypirc` read-only mount, `VERBOSE`→
+  `--verbose`, `release` has the `v$(VERSION)` git-tag guard). `VERSION` read from
+  `pyproject.toml` via tomllib. A big comment block documents the binary-wheel
+  caveat below.
+- **Binary-wheel reality (the key decision):** the wheel builds as
+  `cp312-abi3-linux_x86_64` (one abi3 wheel for Python ≥3.12, thanks to
+  `STABLE_ABI`). PyPI/TestPyPI **reject** plain `linux_<arch>` wheels — only
+  manylinux/musllinux. So `upload`/`upload-test`/`release` upload **only the
+  sdist** (`*.tar.gz`); the per-platform binary wheels (manylinux/macOS/Windows)
+  are published by CI in task 05. The local wheel is for `pip install dist/*.whl`
+  testing.
+- Verified (in-sandbox, same toolchain as the image): `python -m build` →
+  `pynuklear-0.0.6.tar.gz` + `...-cp312-abi3-linux_x86_64.whl`; the sdist contains
+  `csrc/` + `contrib/nuklear/*.h` + `CMakeLists.txt` (rebuildable from source); the
+  wheel installs into a fresh venv and imports; `twine check` PASSED on both.
 
 ## Goal
 
@@ -42,18 +64,16 @@ extension** (nanobind + GLFW + OpenGL), so:
 
 ## Plan
 
-- [ ] Add `dist` target: `python -m build` inside the container → `$(DIST_DIR)`.
-      Decide whether to run `auditwheel repair` for a manylinux-compliant tag (needed
-      if we ever upload the Linux wheel from here rather than from CI).
-- [ ] Add `upload`, `upload-test`, `release` targets copied from gacalc's mechanics
-      (twine, token auth, `~/.pypirc` mount, version-tag guard).
-- [ ] Ensure the image (task 02) has `build` + `twine` (gacalc puts them in a `dev`
-      extra in pyproject and installs it in the Dockerfile).
-- [ ] `make dist` then `twine check dist/*` passes; rehearse end-to-end against
-      **TestPyPI** with `upload-test` before any real upload.
-- [ ] Decide the division of labor with task 05: simplest is **CI publishes all
-      wheels (incl. Linux) + the sdist**, and these local targets are for testing /
-      manual fallback. Document that choice here.
+- [x] Add `dist` target: `python -m build` inside the container → `$(DIST_DIR)`.
+      Decided **against** `auditwheel repair` here — manylinux belongs to CI (task
+      05); local dist stays the plain wheel + sdist.
+- [x] Add `upload`, `upload-test`, `release` targets (twine, token auth, `~/.pypirc`
+      mount, version-tag guard) — they upload the **sdist** (see binary-wheel note).
+- [x] Image (task 02) already has `build` + `twine` in `/venv`.
+- [x] `python -m build` + `twine check` verified passing; `upload-test` rehearses
+      against TestPyPI (not exercised here — needs a TestPyPI token).
+- [x] Division of labor decided & documented: **CI publishes the binary wheels**
+      (task 05); these local targets handle the sdist + local-wheel testing.
 
 ## Notes / decisions
 
