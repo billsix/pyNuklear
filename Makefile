@@ -97,11 +97,16 @@ check-generated: image ## (container) assert the generated bindings are up to da
 		        echo "ERROR: csrc/nuklear_ext_generated.inc is stale -- run make generate"; exit 1; \
 		    fi'
 
+# Defaults to the vendored public-domain calculator.c so `make gen-demo` works
+# out of the box; override for other examples:
+#   make gen-demo SRC=/path/to/nuklear/demo/common/overview.c FUNC=overview
+SRC ?= $(CURDIR)/tools/gen_demo_samples/calculator.c
+FUNC ?= calculator
+
 .PHONY: gen-demo
-gen-demo: ## (container) transpile a Nuklear C example -> Python: make gen-demo SRC=/path/to/overview.c FUNC=overview
+gen-demo: ## (container) transpile a Nuklear C example -> Python (defaults to the vendored calculator.c)
 	@test -n "$(SRC)" && test -n "$(FUNC)" || { \
 		echo "usage: make gen-demo SRC=/abs/path/to/example.c FUNC=function_name"; \
-		echo "  (SRC must be an absolute path to a Nuklear example .c; FUNC its function)"; \
 		exit 1; }
 	$(MAKE) image
 	$(CONTAINER_CMD) run --rm \

@@ -58,8 +58,9 @@ make check-generated   # assert it's up to date with nuklear.h
 ```
 
 `tools/gen_demo.py` is a companion that transliterates a Nuklear example C file
-into a Python demo (`make gen-demo SRC=/path/to/overview.c FUNC=overview`); see
-`tools/gen_demo_samples/` for example output.
+into a Python demo. `make gen-demo` runs it on the vendored public-domain
+`tools/gen_demo_samples/calculator.c` by default; point it at another example with
+`make gen-demo SRC=/path/to/overview.c FUNC=overview`.
 
 ## Installation
 

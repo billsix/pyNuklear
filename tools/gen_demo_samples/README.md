@@ -1,8 +1,11 @@
-# gen_demo.py sample output
+# gen_demo.py samples
 
-These files are produced by `tools/gen_demo.py`, the libclang-based C→Python
-transliterator (task 07). Each is generated from a Nuklear upstream example and
-drives the generated pyNuklear bindings:
+`calculator.c` here is a **vendored, public-domain** copy of Nuklear's
+`demo/common/calculator.c` — the default input for `make gen-demo` and a fixture
+for the transpiler. The `*.gen.py` files are its (gitignored) output.
+
+The `*.gen.py` files are produced by `tools/gen_demo.py`, the libclang-based
+C→Python transliterator (task 07), and drive the generated pyNuklear bindings:
 
 | sample | source (upstream Nuklear) | transliterated |
 |--------|---------------------------|----------------|
