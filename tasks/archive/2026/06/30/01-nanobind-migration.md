@@ -1,6 +1,9 @@
 # Migrate bindings from ctypes to nanobind
 
-**Status:** done — migration complete; compiles, imports, smoke-tested, and the full
+**Status:** complete
+**Completed:** 2026-06-30
+
+migration complete; compiles, imports, smoke-tested, and the full
 GUI demo runs end-to-end (verified headless via Xvfb + Mesa llvmpipe). Legacy
 ctypes/setup.py path removed. (Archive once tasks 02–07 are also moving.)
 **Created:** 2026-06-30

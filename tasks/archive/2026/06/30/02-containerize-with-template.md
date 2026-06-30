@@ -1,6 +1,9 @@
 # Containerize pyNuklear with the geometricalgebra-style template
 
-**Status:** done — Dockerfile + Makefile + entrypoint/ added, modeled on
+**Status:** complete
+**Completed:** 2026-06-30
+
+Dockerfile + Makefile + entrypoint/ added, modeled on
 geometricalgebra; image builds nested and `import pynuklear` + the bind-mount
 editable-install (`make shell`) path both verified. `make demo` unverified here
 (needs a host display, same as task 01's GUI run).

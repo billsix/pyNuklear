@@ -1,6 +1,9 @@
 # Wheel build + PyPI upload as make targets (geometricalgebra-style)
 
-**Status:** done — `dist`/`upload`/`upload-test`/`release` targets added (GA-style);
+**Status:** complete
+**Completed:** 2026-06-30
+
+`dist`/`upload`/`upload-test`/`release` targets added (GA-style);
 `python -m build` produces an sdist + an abi3 wheel, sdist is self-rebuildable,
 wheel installs + imports in a clean venv, `twine check` passes on both.
 **Created:** 2026-06-30
