@@ -1,6 +1,8 @@
 # Migrate bindings from ctypes to nanobind
 
-**Status:** in-progress — core migration done, compiles + imports + smoke-tested; GUI demo unverified (needs a display)
+**Status:** in-progress — migration done; compiles, imports, smoke-tested, AND the
+full GUI demo runs end-to-end (verified headless via Xvfb + Mesa llvmpipe). Remaining:
+remove the legacy ctypes/setup.py path.
 **Created:** 2026-06-30
 **Depends on:** nothing (this is the foundation; tasks 02–07 build on the binding style chosen here)
 **Blocks:** 02, 03, 04, 05, 06, 07
@@ -85,10 +87,18 @@ all target nanobind, not ctypes. Doing nanobind last would mean redoing all of i
       `nk.Rect(...)`, `nuklear.button_label(...)` etc. all preserved.
 - [x] Port the GLFW3 backend wrapper (`glfw3.py`) — `glfw3_render()`'s OpenGL-state
       save/restore retained; window pointer bridged via its integer address.
-- [ ] **Get `demo()` running against the nanobind build (acceptance test).**
-      Cannot be done headless — needs a real display + GPU + the demo's runtime deps
-      (glfw, PyOpenGL, numpy, pyMatrixStack). Also adapt the `edit_string` call sites
-      in `overview.py` to the new str-based signature.
+- [x] **Get `demo()` running against the nanobind build (acceptance test).** Runs
+      end-to-end headless (full `overview` UI + the triangle). Done as part of this:
+      - replaced the `pyMatrixStack` dependency with a numpy-only matrix stack
+        (`demo/glfw_opengl3/matrixstack.py`); removed pyMatrixStack from
+        `pyproject.toml`/`requirements.txt`/`setup.py`;
+      - adapted `overview.py`'s `edit_string` call sites to the new str-based signature;
+      - added a `PYNUKLEAR_DEMO_MAX_FRAMES` env hook to `demo()` for headless/CI runs.
+      Headless recipe (software GL): `PYOPENGL_PLATFORM=glx LIBGL_ALWAYS_SOFTWARE=1
+      PYNUKLEAR_DEMO_MAX_FRAMES=10 xvfb-run -a python -c "import OpenGL;
+      OpenGL.ERROR_CHECKING=False; from pynuklear.demo.glfw_opengl3.demo import demo; demo()"`.
+      (PYOPENGL_PLATFORM/ERROR_CHECKING are headless-only knobs — not needed on a real
+      display, and not baked into the code.)
 - [ ] Remove the dead ctypes path once GUI parity is confirmed: the old
       `setup.py` and `contrib/nuklear/nuklearGLFWOpenGL3.c` Python-module boilerplate
       are superseded by `pyproject.toml` + `csrc/`. Left in place for now as
