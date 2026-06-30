@@ -643,59 +643,53 @@ def overview(nuklear):
                                   height=25.0,
                                   ratio=[120.0, 150.0]) as lr:
 
-                    # create a c string
+                    # per-field edit buffers, kept as Python strings across frames
                     global text
-                    global textL
                     try:
                         text
-                        textL
                     except Exception:
-                        text = []
-                        textL = []
-                        for x in range(9):
-                            text.append((ctypes.c_char * 64)())
-                            textL.append(0)
+                        text = [""] * 9
 
                     nuklear.label(text="Default:",
                                   alignment=nk.TextAlign.TEXT_LEFT)
-                    (eSFlags, textL[0]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
+                    (eSFlags, text[0]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
                                                               memory=text[0],
-                                                              length=textL[0],
+                                                              length=len(text[0]),
                                                               maxV=64,
                                                               filterF=nk.filter_default)
                     nuklear.label(text="Int:",
                                   alignment=nk.TextAlign.TEXT_LEFT)
-                    (eSFlags, textL[1]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
+                    (eSFlags, text[1]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
                                                               memory=text[1],
-                                                              length=textL[1],
+                                                              length=len(text[1]),
                                                               maxV=64,
                                                               filterF=nk.filter_decimal)
                     nuklear.label(text="Float:",
                                   alignment=nk.TextAlign.TEXT_LEFT)
-                    (eSFlags, textL[2]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
+                    (eSFlags, text[2]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
                                                               memory=text[2],
-                                                              length=textL[2],
+                                                              length=len(text[2]),
                                                               maxV=64,
                                                               filterF=nk.filter_float)
                     nuklear.label(text="Hex:",
                                   alignment=nk.TextAlign.TEXT_LEFT)
-                    (eSFlags, textL[4]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
+                    (eSFlags, text[4]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
                                                               memory=text[4],
-                                                              length=textL[4],
+                                                              length=len(text[4]),
                                                               maxV=64,
                                                               filterF=nk.filter_hex)
                     nuklear.label(text="Octal:",
                                   alignment=nk.TextAlign.TEXT_LEFT)
-                    (eSFlags, textL[5]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
+                    (eSFlags, text[5]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
                                                               memory=text[5],
-                                                              length=textL[5],
+                                                              length=len(text[5]),
                                                               maxV=64,
                                                               filterF=nk.filter_oct)
                     nuklear.label(text="Binary:",
                                   alignment=nk.TextAlign.TEXT_LEFT)
-                    (eSFlags, textL[6]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
+                    (eSFlags, text[6]) = nuklear.edit_string(flags=nk.EditTypes.SIMPLE,
                                                               memory=text[6],
-                                                              length=textL[6],
+                                                              length=len(text[6]),
                                                               maxV=64,
                                                               filterF=nk.filter_binary)
                 # TODO

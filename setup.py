@@ -27,7 +27,6 @@ setup (name = 'pyNuklear',
        install_requires=[
            'glfw',
            'numpy',
-           'pyMatrixStack',
            'PyOpenGL'],
        classifiers=[
            "Development Status :: 3 - Alpha",

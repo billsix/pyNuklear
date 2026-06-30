@@ -8,29 +8,46 @@ last commits deprecate it. It was Linux-only in practice.
 
 ## The build & binding mechanism (the key thing to understand)
 
-Nuklear is header-only, so pyNuklear compiles it *into* a Python C extension
-rather than linking a system library:
+As of the nanobind migration (task 01), the bindings are a real compiled
+nanobind extension, built by **scikit-build-core + CMake** (`pyproject.toml`,
+`CMakeLists.txt`). Nuklear is header-only, and the build uses **two translation
+units** so Nuklear's C source is never compiled by a C++ compiler:
 
-1. `setup.py` builds an `Extension('pynuklearc', sources=['contrib/nuklear/nuklearGLFWOpenGL3.c'], libraries=['glfw'])`.
-   That `.c` translation unit `#define`s `NK_IMPLEMENTATION` and includes
-   `nuklear.h` + the GLFW/GL3 backend, so the whole library + renderer end up in
-   one `.so`.
-2. `src/pynuklear/nuklear.py` then loads that very module back through ctypes:
-   `_nuklear = ctypes.CDLL(inspect.getfile(pynuklearc))`. Every function gets its
-   `arglist`/`restype` declared by hand.
+1. `csrc/nuklear_impl.c` — compiled as **C**. `#define`s `NK_IMPLEMENTATION` +
+   `NK_GLFW_GL3_IMPLEMENTATION` (+ the same `NK_INCLUDE_*` set the old build
+   used) and includes `nuklear.h`, the gl3w loader, the GLFW/GL3 backend, and
+   `nuklearWrappers.h`. This is the whole library + renderer in one object.
+2. `csrc/nuklear_ext.cpp` — compiled as **C++**, the nanobind bindings. It only
+   sees nuklear.h *declarations* (no `NK_IMPLEMENTATION`); the matching
+   `NK_INCLUDE_*` defines keep struct layouts identical across the two TUs. It
+   produces the module `pynuklear._nuklearc`.
+3. `src/pynuklear/nuklear.py` is a thin Python shim over `_nuklearc`: it re-exports
+   the struct types, keeps the 41 enums and the `NuklearContext` method layout, and
+   keeps the source-location widget-id trick (`callerFrameInfo`). No more ctypes.
 
-So: **compile-time** Nuklear is a CPython extension; **runtime** it's reached via
-`ctypes.CDLL` on that extension's file. Both `nuklearGLFWOpenGL2.c` and
-`...GL3.c` exist as translation units, but `setup.py` only compiles the GL3 one.
+Gotcha worth knowing: Nuklear declares constructor *functions* named
+`nk_vec2`/`nk_rect`/… that shadow the like-named struct tags, so in C++ the bare
+names resolve to functions — the bindings alias the tags (`NkVec2 = struct
+nk_vec2`, …) to use them as types.
+
+**Legacy (being retired in task 01):** the old path — `setup.py` building
+`Extension('pynuklearc', …)` from `contrib/nuklear/nuklearGLFWOpenGL3.c` and
+`nuklear.py` loading it back via `ctypes.CDLL` — is superseded. `setup.py` and the
+old `.c` Python-module boilerplate remain in the tree only until the GUI demo is
+verified against the nanobind build, then they go. The OpenGL2 backend
+(`nuklearGLFWOpenGL2.c`) is not built (GL3 only, as before).
 
 ## Code map
 
-- `src/pynuklear/nuklear.py` (~1980 ln) — the heart. C structs mirrored as
-  `ctypes.Structure` (`Color`, `ColorF`, `Vec2`, `Rect`, …); Nuklear `#define`
-  constants become `Enum`s (`SymbolType`, `Keys`, `Buttons`, `TreeType`,
+- `src/pynuklear/nuklear.py` — the Python surface. Re-exports the native struct
+  types from `_nuklearc` (`Color`, `ColorF`, `Vec2`, `Rect`, …); Nuklear `#define`
+  constants are pure-Python `Enum`s (`SymbolType`, `Keys`, `Buttons`, `TreeType`,
   `PanelFlags`, `AntiAliasing`, …). Functions are wrapped and attached as methods
   onto a `NuklearContext` class (`NuklearContext.tree_push = _tree_push`, etc.),
-  giving an OO-ish `nuklear.button_label(...)` API over the flat C API.
+  giving an OO-ish `nuklear.button_label(...)` API. Calls into `_nuklearc` (no
+  longer ctypes).
+- `csrc/nuklear_ext.cpp` / `csrc/nuklear_impl.c` — the nanobind extension (see the
+  build & binding mechanism above).
 - `src/pynuklear/glfw3.py` (~170 ln) — GLFW + OpenGL3 backend glue. `glfw3_render()`
   is a hand-written wrapper that **saves and restores OpenGL state** (blend, scissor,
   etc.) around Nuklear's renderer, which otherwise clobbers it.

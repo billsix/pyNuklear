@@ -24,7 +24,7 @@ import OpenGL.GL as gl
 import OpenGL.GL.shaders as shaders
 import numpy as np
 import glfw
-import pyMatrixStack as ms
+from pynuklear.demo.glfw_opengl3 import matrixstack as ms
 import ctypes
 import math
 import pynuklear as nk

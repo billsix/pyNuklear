@@ -19,39 +19,40 @@
 # SOFTWARE.
 
 
-import os
-import ctypes.util
-from ctypes import (Structure, POINTER, CFUNCTYPE, byref, c_char_p, c_int, c_short,
-                    c_uint, c_double, c_float, c_ushort, c_byte, c_ubyte)
-import inspect
+import ctypes
 import OpenGL.GL as gl
 import glfw
 import pynuklear.nuklear as nk
+from pynuklear import _nuklearc as _nk
 
 
 GLFW3_DEFAULT = 0
 GLFW3_INSTALL_CALLBACKS = 1
 
 
-glfw3_init = nk._nuklear.nk_glfw3_init
-glfw3_init.restype = POINTER(nk.Context)
-glfw3_init.arglist = [POINTER(glfw._GLFWwindow), c_int]
+def glfw3_init(window, init_state):
+    # pyglfw hands us a ctypes pointer to the GLFWwindow; pass its raw address
+    # to the (nanobind) backend, which reinterprets it back to GLFWwindow*.
+    address = ctypes.cast(window, ctypes.c_void_p).value
+    return _nk.nk_glfw3_init(address, init_state)
 
 
-class FontAtlas(Structure):
+# Retained for API compatibility; the default-font code path no longer needs a
+# Python-side atlas handle (the native font_stash_begin manages it internally).
+class FontAtlas(ctypes.Structure):
     pass
 
 
-glfw3_font_stash_begin = nk._nuklear.nk_glfw3_font_stash_begin
-glfw3_font_stash_begin.arglist = [POINTER(POINTER(FontAtlas))]
-
-glfw3_font_stash_end = nk._nuklear.nk_glfw3_font_stash_end
-
-glfw3_new_frame = nk._nuklear.nk_glfw3_new_frame
+def glfw3_font_stash_begin(atlas=None):
+    _nk.nk_glfw3_font_stash_begin()
 
 
-glfw3_render_prime = nk._nuklear.nk_glfw3_render
-glfw3_render_prime.arglist = [c_int, c_int, c_int]
+glfw3_font_stash_end = _nk.nk_glfw3_font_stash_end
+
+glfw3_new_frame = _nk.nk_glfw3_new_frame
+
+
+glfw3_render_prime = _nk.nk_glfw3_render
 
 
 # wrapper around nukear's render, as it doesn't protect the opengl state

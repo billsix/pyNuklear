@@ -32,7 +32,7 @@ import math
 
 import pynuklear as nk
 import pynuklear.glfw3 as nkglfw3
-import pyMatrixStack as ms
+from pynuklear.demo.glfw_opengl3 import matrixstack as ms
 from pynuklear.demo.glfw_opengl3.demoTriangle import *
 from pynuklear.demo.overview import *
 
@@ -104,8 +104,14 @@ def demo():
     #property = ctypes.c_int(20)
 
 
-    # Loop until the user closes the window
+    # Loop until the user closes the window.  For headless smoke-testing, set
+    # PYNUKLEAR_DEMO_MAX_FRAMES=N to render N frames and exit cleanly.
+    _max_frames = int(os.environ.get("PYNUKLEAR_DEMO_MAX_FRAMES", "0") or 0)
+    _frame = 0
     while not glfw.window_should_close(window):
+        _frame += 1
+        if _max_frames and _frame > _max_frames:
+            break
         # Render here
 
         # Poll for and process events
