@@ -1,9 +1,34 @@
 # Containerize pyNuklear with the geometricalgebra-style template
 
-**Status:** proposed — not started (needs go-ahead before implementation)
+**Status:** done — Dockerfile + Makefile + entrypoint/ added, modeled on
+geometricalgebra; image builds nested and `import pynuklear` + the bind-mount
+editable-install (`make shell`) path both verified. `make demo` unverified here
+(needs a host display, same as task 01's GUI run).
 **Created:** 2026-06-30
 **Depends on:** 01 (build backend / C++ toolchain decision feeds the Dockerfile)
 **Blocks:** 03 (the wheel/PyPI make targets run inside this image)
+
+## What was built (2026-06-30)
+
+- `Dockerfile` — Fedora-44 + dnf-cache idiom; installs the C/C++ toolchain
+  (gcc-c++, cmake, ninja), `glfw-devel`, Mesa GL (+ `mesa-dri-drivers` software
+  rasterizer so the demo can run without a GPU), python3-devel, ruff, ty, uv;
+  creates `/venv` and `uv pip install`s the build + runtime deps
+  (scikit-build-core, nanobind, build, twine, numpy, glfw, PyOpenGL); builds the
+  extension once at image-build time to fail fast. No `ENTRYPOINT` — Makefile
+  targets supply `--entrypoint /bin/bash` + the script they want.
+- `entrypoint/shell.sh` — activate venv, editable-install against the live
+  bind-mounted tree, `exec bash`. `entrypoint/demo.sh` — same, then run the demo.
+  `entrypoint/format.sh` — ruff check --fix + ruff format.
+- `Makefile` — header (`CONTAINER_NAME = pynuklear`), `FILES_TO_MOUNT` (repo at
+  `/pyNuklear/:Z` + the entrypoint scripts + TMUX/GITCONFIG/GNUPG mounts), X11 +
+  Wayland passthrough blocks, and targets `all`/`image`/`shell`/`demo`/`format`/
+  `image-export`/`image-import`/`help` (each `## `-documented).
+- `.dockerignore`; `.gitignore` now excludes `pynuklear-*.tar`.
+
+Verified nested: `make help`, `make image` (9 steps, extension compiles), import
+inside the image, and the bind-mount editable-install path. Inner image rmi'd
+afterward (RAM-backed store).
 
 ## Goal
 
@@ -22,37 +47,30 @@ carry a build toolchain gacalc doesn't need.
 
 ## Plan
 
-- [ ] `Dockerfile`: `FROM registry.fedoraproject.org/fedora:44`, the dnf-cache
-      idiom (`--mount=type=cache` on libdnf5 + dnf, `keepcache=True`, `dnf upgrade -y`),
-      then install the build toolchain: `gcc-c++`/`clang`, `cmake`, `glfw-devel`,
-      Mesa GL dev packages, `python3`/`python3-devel`, `uv`, `ruff`, `ty`, and
-      nanobind. Create the `/venv` and editable-install the package.
-- [ ] `entrypoint/shell.sh` — cd into `/pyNuklear`, activate venv, editable install,
-      `exec bash`.
-- [ ] `entrypoint/format.sh` — `ruff check --fix` + `ruff format` (and `ty check`
-      if we adopt type checking). Mirror gacalc's, minus the generated-module step.
-- [ ] `Makefile` header: `.DEFAULT_GOAL := help`, `CONTAINER_CMD = podman`,
-      `CONTAINER_NAME = pynuklear`. `FILES_TO_MOUNT` mounts the repo at
-      `/pyNuklear/:Z` plus the entrypoint scripts and the conditional
-      `TMUX_MOUNT`/`GITCONFIG_MOUNT`/`GNUPG_MOUNT` idioms.
-- [ ] Targets: `all` → `image` → `shell`, `format`, `image-export`/`image-import`,
-      and a `help` target with the standard `grep … awk` one-liner. Every real
-      target gets a `## description`.
-- [ ] **GUI passthrough:** unlike gacalc, the demo opens an OpenGL window, so the
-      `X_FLAGS_FOR_CONTAINER` / `WAYLAND_FLAGS_FOR_CONTAINER` blocks matter here —
-      wire them into a `make demo` (or `make run`) target so the demo can actually
-      display. (Caveat: GPU/display passthrough from a nested container is the most
-      likely thing to not "just work"; budget time to debug it.)
-- [ ] Migrate `setup.py` → `pyproject.toml` (GA reads its version from pyproject;
-      task 03's `release` target needs that). Coordinate the `[build-system]` with
-      the backend chosen in task 01.
-- [ ] `.dockerignore` and `.gitignore` updates (build dirs, `dist/`, `*.so`, etc.).
+- [x] `Dockerfile`: Fedora-44 + dnf-cache idiom; build toolchain (gcc-c++, cmake,
+      ninja), `glfw-devel`, Mesa GL (+ `mesa-dri-drivers`), python3-devel, uv, ruff,
+      ty; `/venv` with build + runtime deps; build-time extension compile.
+- [x] `entrypoint/shell.sh` — venv + editable install + `exec bash`. (Also added
+      `entrypoint/demo.sh` for the demo target.)
+- [x] `entrypoint/format.sh` — `ruff check --fix` + `ruff format` (ty deferred; see
+      open questions).
+- [x] `Makefile` header + `FILES_TO_MOUNT` (repo at `/pyNuklear/:Z`, entrypoint
+      scripts, TMUX/GITCONFIG/GNUPG mounts).
+- [x] Targets: `all`/`image`/`shell`/`format`/`image-export`/`image-import`/`help`,
+      each `## `-documented.
+- [x] **GUI passthrough:** X11 + Wayland blocks wired into a `make demo` target.
+      (Not exercised here — no host display in the sandbox; the demo itself is
+      proven via task 01's headless Xvfb run.)
+- [x] `setup.py` → `pyproject.toml` — already done in task 01.
+- [x] `.dockerignore` added; `.gitignore` excludes `pynuklear-*.tar`.
 
 ## Notes / decisions
 
 - This image is also the build environment for task 03 (`make dist`/`upload`).
 - Nested-podman runs need `--cgroups=disabled` on the inner `podman run` (standing
-  arrangement — add transiently when running a containerized target here).
+  arrangement — add transiently when running a containerized target here). NOT in
+  the committed Makefile (it targets the user's normal host). `make image`
+  (podman build) ran fine nested without it.
 - Conformance check to run at the end: `Dockerfile`+`Makefile`+`entrypoint/shell.sh`
   present, Fedora-44 + dnf-cache idiom, `CONTAINER_NAME` matches dir, repo mounted
   at `/pyNuklear/:Z`, `help` target with `##` docs, entrypoint scripts reference

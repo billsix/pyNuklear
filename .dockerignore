@@ -1,0 +1,7 @@
+.git
+build/
+dist/
+*.tar
+**/__pycache__/
+**/*.so
+*.egg-info/
