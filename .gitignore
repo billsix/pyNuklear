@@ -113,3 +113,6 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# OCI image-export tarballs (make image-export)
+pynuklear-*.tar

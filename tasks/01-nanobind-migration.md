@@ -1,8 +1,8 @@
 # Migrate bindings from ctypes to nanobind
 
-**Status:** in-progress — migration done; compiles, imports, smoke-tested, AND the
-full GUI demo runs end-to-end (verified headless via Xvfb + Mesa llvmpipe). Remaining:
-remove the legacy ctypes/setup.py path.
+**Status:** done — migration complete; compiles, imports, smoke-tested, and the full
+GUI demo runs end-to-end (verified headless via Xvfb + Mesa llvmpipe). Legacy
+ctypes/setup.py path removed. (Archive once tasks 02–07 are also moving.)
 **Created:** 2026-06-30
 **Depends on:** nothing (this is the foundation; tasks 02–07 build on the binding style chosen here)
 **Blocks:** 02, 03, 04, 05, 06, 07
@@ -99,10 +99,10 @@ all target nanobind, not ctypes. Doing nanobind last would mean redoing all of i
       OpenGL.ERROR_CHECKING=False; from pynuklear.demo.glfw_opengl3.demo import demo; demo()"`.
       (PYOPENGL_PLATFORM/ERROR_CHECKING are headless-only knobs — not needed on a real
       display, and not baked into the code.)
-- [ ] Remove the dead ctypes path once GUI parity is confirmed: the old
-      `setup.py` and `contrib/nuklear/nuklearGLFWOpenGL3.c` Python-module boilerplate
-      are superseded by `pyproject.toml` + `csrc/`. Left in place for now as
-      reference until the demo is verified on a display.
+- [x] Remove the dead ctypes path: deleted `setup.py`, `MANIFEST.in`, and the old
+      `contrib/nuklear/nuklearGLFWOpenGL{2,3}.c` extension TUs (superseded by
+      `pyproject.toml` + `csrc/`); rebuild + import + demo re-verified after removal.
+      README/CLAUDE updated to the nanobind mechanism.
 
 ## Remaining / open
 

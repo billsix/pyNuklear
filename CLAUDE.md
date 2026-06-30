@@ -30,12 +30,12 @@ Gotcha worth knowing: Nuklear declares constructor *functions* named
 names resolve to functions — the bindings alias the tags (`NkVec2 = struct
 nk_vec2`, …) to use them as types.
 
-**Legacy (being retired in task 01):** the old path — `setup.py` building
-`Extension('pynuklearc', …)` from `contrib/nuklear/nuklearGLFWOpenGL3.c` and
-`nuklear.py` loading it back via `ctypes.CDLL` — is superseded. `setup.py` and the
-old `.c` Python-module boilerplate remain in the tree only until the GUI demo is
-verified against the nanobind build, then they go. The OpenGL2 backend
-(`nuklearGLFWOpenGL2.c`) is not built (GL3 only, as before).
+**History:** earlier versions used a hand-written `ctypes` layer (`nuklear.py`
+declaring every function's `arglist`/`restype`) over a `setup.py`-built
+`Extension('pynuklearc', …)`. That path — `setup.py`, `MANIFEST.in`, and the old
+`contrib/nuklear/nuklearGLFWOpenGL{2,3}.c` extension translation units — was
+removed once the nanobind build's GUI demo was verified. Only GL3 is built; the
+`nuklear_glfw_gl2.h` backend header is still vendored but unused.
 
 ## Code map
 
@@ -76,21 +76,23 @@ the same source line (e.g. in a loop) collide; use the `*_id` variants
 ## Layout / conventions
 
 This is an **older project that predates Bill's container-per-project template** —
-there is no `Dockerfile`, `Makefile`, `entrypoint/`, or `tasks/`. It's a plain
-`setup.py`/PyPI package. Source lives under `src/` (src-layout). Don't assume the
-template scaffolding applies here.
+there is no `Dockerfile`/`Makefile`/`entrypoint/` yet (task 02 adds them). Packaging
+is `pyproject.toml` (scikit-build-core), and `tasks/` exists. Source lives under
+`src/` (src-layout).
 
 ## Gotchas
 
 - Don't confuse the vendored `contrib/nuklear/nuklear.h` (1.32.0) with the
   separately mounted upstream checkout at `/foo/opt/Nuklear/nuklear.h` next door —
   they're different copies and the upstream one may be newer.
-- Building needs a C compiler + GLFW dev headers (`glfw-devel` on Fedora) +
-  `python3-devel`. The extension links `-lglfw`.
-- Dependencies in `requirements.txt` are pinned to 2022-era versions (`glfw==2.5.3`,
-  `numpy==1.23.1`, `pyMatrixStack==0.0.3`, `PyOpenGL==3.1.6`).
-- `setup.py` version (0.0.6) and the vendored Nuklear version (1.32.0) are the
-  authoritative version facts — keep README in sync if they change.
+- Building needs a C/C++ compiler + CMake + GLFW dev headers (`glfw-devel` on
+  Fedora) + `python3-devel`; nanobind + scikit-build-core come in as build deps.
+  The extension links `glfw` + `OpenGL::GL`.
+- `requirements.txt` pins 2022-era runtime versions (`glfw`, `numpy`, `PyOpenGL`);
+  pyMatrixStack was dropped — the demo's matrices use a numpy-only stack
+  (`demo/glfw_opengl3/matrixstack.py`).
+- `pyproject.toml` version (0.0.6) and the vendored Nuklear version (1.32.0) are
+  the authoritative version facts — keep README in sync if they change.
 
 ## Unfinished work (from `TODO`)
 

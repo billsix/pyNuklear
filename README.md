@@ -22,37 +22,42 @@ can draw a Nuklear UI on top of (or alongside) your own OpenGL rendering.
 ## How the binding works
 
 pyNuklear does **not** link against a system-installed Nuklear. Nuklear is
-header-only, so instead:
+header-only, so the build compiles it into a [nanobind](https://github.com/wjakob/nanobind)
+extension (`pynuklear._nuklearc`), built by scikit-build-core + CMake. Two
+translation units keep Nuklear's C source out of the C++ compiler:
 
-1. `setup.py` compiles a C extension module named `pynuklearc` from
-   `contrib/nuklear/nuklearGLFWOpenGL3.c`. That `.c` file `#define`s
-   `NK_IMPLEMENTATION` and includes Nuklear's header plus the GLFW/GL3 backend,
-   baking the whole library and renderer into one shared object. It links against
-   `glfw`.
-2. At import time, `pynuklear/nuklear.py` loads that same shared object back via
-   `ctypes.CDLL(...)` and declares each Nuklear function's argument and return
-   types.
+1. `csrc/nuklear_impl.c` — compiled as **C**: `#define`s `NK_IMPLEMENTATION`
+   (+ `NK_GLFW_GL3_IMPLEMENTATION`) and includes Nuklear's header, the gl3w
+   loader, and the GLFW/GL3 backend, baking the whole library + renderer into one
+   object. Links against `glfw`.
+2. `csrc/nuklear_ext.cpp` — compiled as **C++**: the nanobind bindings. It sees
+   only nuklear.h *declarations* (matching `NK_INCLUDE_*` defines keep the struct
+   layouts identical across the two units).
 
-So the build compiles Nuklear into a Python extension, and the runtime `dlopen`s
-it through ctypes.
+`src/pynuklear/nuklear.py` is then a thin Python layer over `_nuklearc`: it
+re-exports the struct types, keeps the enums and the `NuklearContext` method API,
+and keeps the source-location widget-id trick. (Earlier versions used a
+hand-written `ctypes` layer over a `setup.py`-built extension; that was replaced
+by the nanobind build.)
 
 ## Installation
 
-Requires a C compiler, GLFW development headers, and the Python build toolchain.
+Requires a C/C++ compiler, CMake, GLFW development headers, and the Python build
+toolchain (scikit-build-core + nanobind are pulled in automatically as build
+dependencies).
 
 ```sh
 # system prerequisites (Fedora example)
-sudo dnf install gcc glfw-devel python3-devel
+sudo dnf install gcc gcc-c++ cmake glfw-devel python3-devel
 
-pip install -r requirements.txt
-pip install .          # or:  pip install -e .  for a development install
+pip install .          # or:  pip install -e .  for a development (editable) install
 ```
 
-Python dependencies (see `requirements.txt`):
+Runtime Python dependencies (the bindings are self-contained; these are for the
+GLFW3 backend helper and the bundled demo):
 
 - `glfw`
 - `numpy`
-- `pyMatrixStack`
 - `PyOpenGL`
 
 ## Usage
@@ -116,27 +121,32 @@ textured-triangle example rendered behind the GUI. It is exposed as the function
 `demo()` (there is no console-script entry point):
 
 ```sh
-python -c "from pynuklear.demo.glfw_opengl3.demo import demo; demo()"
+python -m pynuklear.demo.glfw_opengl3.demo
+# or:  python src/pynuklear/demo/glfw_opengl3/demo.py
 ```
 
 ## Project layout
 
 ```
 pyNuklear/
-├── setup.py                       # builds the `pynuklearc` C extension + packaging
+├── pyproject.toml                 # scikit-build-core + nanobind build config
+├── CMakeLists.txt                 # builds the _nuklearc extension
 ├── requirements.txt
+├── csrc/
+│   ├── nuklear_impl.c             # Nuklear + gl3w + GLFW/GL3 backend (compiled as C)
+│   └── nuklear_ext.cpp            # the nanobind bindings (compiled as C++)
 ├── src/pynuklear/
 │   ├── __init__.py                # re-exports nuklear.*
-│   ├── nuklear.py                 # the ctypes bindings (the core of the project)
+│   ├── nuklear.py                 # Python API over _nuklearc (enums, NuklearContext)
 │   ├── glfw3.py                   # GLFW + OpenGL3 backend; state-protecting render wrapper
 │   └── demo/
 │       ├── overview.py            # Python port of Nuklear's overview.c
-│       └── glfw_opengl3/          # runnable demo + textured-triangle example
+│       └── glfw_opengl3/          # runnable demo (+ matrixstack.py, numpy matrices)
 └── contrib/nuklear/               # vendored C sources
     ├── nuklear.h                  # Nuklear 1.32.0 (header-only)
-    ├── nuklear_glfw_gl2.h / _gl3.h
-    ├── nuklearGLFWOpenGL2.c / OpenGL3.c   # extension translation units
-    └── nuklearWrappers.h          # small C shims ctypes can't reach directly
+    ├── gl3w.h / glcorearb.h       # GL loader
+    ├── nuklear_glfw_gl3.h         # GLFW/GL3 backend (gl2 variant also vendored)
+    └── nuklearWrappers.h          # small C shims for nested struct access
 ```
 
 ## Status / TODO
