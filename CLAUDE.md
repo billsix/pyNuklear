@@ -92,10 +92,30 @@ way the curated C++ does, because they define the *Python API contract*:
   params named `va_list` (no `<stdarg.h>`). All are skipped.
 
 **`tools/gen_demo.py`** is the companion transpiler (task 07): libclang →
-Python demo from a Nuklear example C file. Handles the UI/control-flow subset and
-emits `# UNSUPPORTED` markers (never silently-wrong Python) for the rest; ~79% on
-overview.c. The hand-port `src/pynuklear/demo/overview.py` is still the working
-demo and was NOT replaced.
+Python demo from a Nuklear example C file. Handles the UI/control-flow subset
+(incl. out-param widgets → tuple returns, the `nk_tree_push` macro, `if`/`for`/
+`while`/`switch`-not-yet) and emits `# UNSUPPORTED` markers (never silently-wrong
+Python) for the rest; ~86% on overview.c. The hand-port
+`src/pynuklear/demo/overview.py` is still there but the **generated** demos live
+under `src/pynuklear/demo/generated/` (gitignored; `make gen-demos` /
+`tools/gen_all_demos.sh` regenerate from the vendored `tools/gen_demo_samples/*.c`).
+Run any with `python -m pynuklear.demo.run <name>` (host loop in
+`src/pynuklear/demo/run.py`) or `make demo DEMO=<name>`. As of 2026-06-30 the
+**overview** demo runs end-to-end from generated code; calculator/node_editor/
+style generate but need more (box-analysis / global-struct state / switch — see
+tasks/08).
+
+**Two API facts that the generated demos rely on (and that any future binding
+approach should keep):**
+- **Enums in `nuklear.py` are `IntEnum`** (not `Enum`): members are ints, so
+  flag-`|` works and a bare member can be passed where the C wants an int; the
+  methods' `.value` calls still work. The transpiler emits bare members
+  (`nk.PanelFlags.WINDOW_BORDER`), not `.value`.
+- **`NuklearContext.__getattr__` auto-exposes the whole binding surface**: any
+  bound `nk_<name>` without an explicit hand-written wrapper is callable as
+  `nuklear.<name>(*args)` → `_nuklearc.nk_<name>(self.ctx, *args)`. So you don't
+  need a wrapper per function — only the ~72 with special handling (enums coerced,
+  out-params → tuples) are written out; the rest fall through.
 
 **Generated files are gitignored, regenerated at build time.** `nuklear_ext_generated.inc`
 is produced by CMake (custom command running `gen_bindings.py`) when `python3-clang`

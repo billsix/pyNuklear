@@ -1,0 +1,97 @@
+# Demo feature-parity + transpiler coverage + Wayland
+
+**Status:** largely done (2026-06-30, autonomous). Wayland wired; all 4 demos
+generated + a runner; the **overview demo runs end-to-end** from auto-generated
+code; transpiler coverage substantially up (overview 79%→86%). calculator/
+node_editor/style generate but don't yet run (box analysis / global struct /
+switch+local-enums needed — documented below).
+**Depends on:** 06, 07 (the generator + transpiler)
+
+## Results (2026-06-30)
+
+**Wayland** — done. Makefile `WAYLAND_FLAGS_FOR_CONTAINER` now sets
+`PYGLFW_LIBRARY=/usr/lib64/libglfw.so.3` + `XDG_SESSION_TYPE=wayland` + conditional
+`--device /dev/dri`; Dockerfile installs `libwayland-egl`/`libwayland-client`/
+`libxkbcommon` (mechanism lifted from modelviewprojection).
+
+**Transpiler coverage** (tools/gen_demo.py) — added:
+- **Out-param widgets**: `nk_checkbox_label(ctx,"x",&v)` → `(_changed, v) =
+  nuklear.checkbox_label("x", v)` (table OUTPARAM; statement + if-condition hoist).
+- **Childless-UNEXPOSED atoms**: clang represents a bare lvalue (`check` in
+  `&check`) as a childless UNEXPOSED node — render from source text. (Big win; the
+  `&v` out-args depended on it.)
+- **Robust unary-op detection** via regex on node text (was a fragile prefix scan).
+- **Flag bare `ctx`** references (`ctx->style…` has no Python equivalent).
+- **Function params**: non-ctx params become `def fn(nuklear, p=0):`.
+
+**Two API changes in nuklear.py that unblocked the generated demos** (both
+backward-compatible — the hand-port demo still runs):
+- **Enums are now `IntEnum`** — members are ints, so flag-`|` works and a member
+  can be passed where an int is expected; methods' `.value` still works. (Also
+  fixed a latent `EditFlags.DEFAULT = 0,` tuple bug.)
+- **`NuklearContext.__getattr__` fallback** — any bound `nk_<name>` not given an
+  explicit wrapper is auto-exposed as `nuklear.<name>(*args)` → `_nuklearc.nk_<name>
+  (self.ctx, *args)`. Exposes the full ~230-fn surface without hand-writing wrappers.
+
+**Runner + integration**: `src/pynuklear/demo/run.py` (GLFW host loop) runs any
+generated demo: `python -m pynuklear.demo.run <name>`. `tools/gen_all_demos.sh` +
+`make gen-demos` regenerate them; `make demo DEMO=overview` runs one in-container.
+Example `.c` files vendored (public domain) under `tools/gen_demo_samples/`.
+
+### Per-demo parity status (validated headless, Xvfb+llvmpipe)
+| demo | transliterated | runs? | blocker |
+|------|----------------|-------|---------|
+| overview    | 86% | **YES** | — (flagged bits are unbound fns like checkbox_flags_label) |
+| calculator  | 78% | no | pointer box-analysis (`current=&a; *current=…`) + char buffer/snprintf |
+| node_editor | 77% | no | file-level `static struct node_editor nodeEditor` state |
+| style (set_style) | 23% | no | `switch` + the demo's own `enum theme` + a style-field API (mostly `ctx->style.*=…`, flagged) |
+
+## Remaining (documented follow-up, NOT done)
+- **Box analysis** (address-taken locals → 1-elem lists) → calculator runs.
+- **switch → if/elif** + demo-local enum constants → style runs (partially).
+- Binding + wrapper for `checkbox_flags_label`/`combobox`/`knob`/`checkbox_label_align`
+  → the last ~21 flagged overview widgets appear.
+- Global/static struct state modelling → node_editor.
+
+## Goal (Bill's asks, 2026-06-30)
+
+1. **Force Wayland for the demo** the way `modelviewprojection` does, so `make demo`
+   shows a window on his Fedora/Wayland host.
+2. **Generate ALL the Nuklear example demos** (calculator, overview, node_editor,
+   style, …) as runnable Python — as close to feature parity with the C demos as
+   possible.
+3. **Improve `tools/gen_demo.py`** to support the constructs currently flagged
+   `# UNSUPPORTED`, pushing coverage up.
+
+## Plan / status
+
+### 1. Wayland (from modelviewprojection)
+- Mechanism: `PYGLFW_LIBRARY=/usr/lib64/libglfw.so.3` (system DUAL X11+Wayland
+  libglfw — the PyPI `glfw` wheel bundles a Wayland-*only* build) +
+  `XDG_SESSION_TYPE=wayland` + `WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR` mount +
+  conditional `--device /dev/dri`. Image needs `libwayland-egl`/`libwayland-client`/
+  `libxkbcommon`.
+- [ ] Update Makefile `WAYLAND_FLAGS_FOR_CONTAINER` + add `DRI_DEVICE`.
+- [ ] Add the wayland runtime libs to the Dockerfile.
+
+### 2. Transpiler coverage (tools/gen_demo.py)
+Currently flagged → target support:
+- [ ] **Out-param widgets** (`nk_checkbox_label(ctx,"x",&v)` → `(chg, v) =
+      nuklear.checkbox_label("x", v)`) — the biggest overview.c win.
+- [ ] **switch** → if/elif chains.
+- [ ] **char buffer + snprintf/atof** → Python str + `%`-format / float().
+- [ ] **Pointer box-analysis** (address-taken locals → 1-elem list) for calculator.
+- [ ] struct-field assignment (`ctx->style…`) — hard; likely stays flagged.
+
+### 3. Generate + integrate all demos
+- [ ] Generate each example into `src/pynuklear/demo/generated/`.
+- [ ] A runner so any demo is launchable; integrate with the GLFW loop.
+- [ ] Validate each runs headless (Xvfb+llvmpipe) or document parity gap.
+
+## Notes / decisions (answering my own questions, per Bill)
+
+- Keep the working `overview.py` hand-port; generated demos live alongside.
+- Out-param functions need a curated table in the transpiler (mirrors gen_bindings
+  OVERRIDES + the pyNuklear method return shapes).
+- "Feature parity as close as possible" = generate them all + run what transpiles
+  cleanly; honestly report per-demo status.

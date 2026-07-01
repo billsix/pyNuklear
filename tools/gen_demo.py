@@ -43,6 +43,23 @@ STRUCT_CTORS = {
 LIBC = {"fabs": "abs", "abs": "abs", "sqrt": "math.sqrt", "sin": "math.sin",
         "cos": "math.cos", "pow": "pow", "strlen": "len"}
 
+# Out-parameter widgets: in C they return a "changed" flag and write the new value
+# through a pointer arg; pyNuklear's wrappers return a tuple (or just the value)
+# instead. `out` is the 0-based index (incl. ctx) of the `&value` arg; `ret` is
+# how the Python wrapper returns. These mirror gen_bindings.py's OVERRIDES and the
+# NuklearContext method signatures in nuklear.py.
+#   C:  nk_checkbox_label(ctx, "x", &v)
+#   py: (_changed, v) = nuklear.checkbox_label("x", v)
+OUTPARAM = {
+    "nk_checkbox_label":   {"out": 2, "method": "checkbox_label",   "ret": "tuple"},
+    "nk_selectable_label": {"out": 3, "method": "selectable_label", "ret": "tuple"},
+    "nk_slider_int":       {"out": 2, "method": "slider_int",       "ret": "tuple"},
+    "nk_slider_float":     {"out": 2, "method": "slider_float",     "ret": "tuple"},
+    "nk_progress":         {"out": 1, "method": "progress",         "ret": "tuple"},
+    "nk_property_int":     {"out": 3, "method": "property_int",     "ret": "value"},
+    "nk_property_float":   {"out": 3, "method": "property_float",   "ret": "value"},
+}
+
 
 class Unsupported(Exception):
     pass
@@ -160,6 +177,11 @@ class Transpiler:
             # (callee, args...) rather than a CALL_EXPR.
             if len(ch) >= 1 and self._callee_name(ch[0]):
                 return self._call_from(ch[0], ch[1:])
+            # A *childless* UNEXPOSED_EXPR is a bare lvalue/ref clang didn't expand
+            # (e.g. the `check` in `&check`); render it from its source text if it's
+            # a simple atom.
+            if not ch:
+                return self._atom(self.text(node).strip())
             raise Unsupported("unexposed")
         if k == CursorKind.INTEGER_LITERAL:
             return self.text(node) or "0"
@@ -177,6 +199,12 @@ class Transpiler:
                 return "1"
             if nm in ("nk_false", "false"):
                 return "0"
+            # A bare `ctx` reference (e.g. `ctx->style.window…`) has no Python
+            # equivalent -- pyNuklear exposes no general style-field API, and the
+            # wrapper object is `nuklear`, not `ctx`. Flag rather than emit a line
+            # that would NameError at runtime.
+            if nm == "ctx":
+                raise Unsupported("ctx reference")
             return pyname(nm)
         if k == CursorKind.BINARY_OPERATOR or k == CursorKind.COMPOUND_ASSIGNMENT_OPERATOR:
             ch = list(node.get_children())
@@ -201,6 +229,27 @@ class Transpiler:
             base = self.expr(ch[0]) if ch else ""
             return "%s.%s" % (base, node.spelling)
         raise Unsupported(str(k))
+
+    def _atom(self, raw):
+        """Render a simple source atom (identifier / NK_ const / number / char/
+        string literal) to Python; fail loud on anything more complex."""
+        if not raw:
+            raise Unsupported("empty atom")
+        if raw.startswith("NK_"):
+            return self.const(raw)
+        if raw in ("nk_true", "true"):
+            return "1"
+        if raw in ("nk_false", "false"):
+            return "0"
+        if re.fullmatch(r"[A-Za-z_]\w*", raw):
+            return pyname(raw)
+        if re.fullmatch(r"-?\d+", raw):
+            return raw
+        if re.fullmatch(r"-?\d*\.\d+[fF]?", raw):
+            return raw.rstrip("fF")
+        if re.fullmatch(r"'(\\.|[^'])'", raw) or re.fullmatch(r'"(\\.|[^"])*"', raw):
+            return raw
+        raise Unsupported("atom %r" % raw[:24])
 
     def _has_string(self, node):
         if node.kind == CursorKind.STRING_LITERAL:
@@ -232,19 +281,25 @@ class Transpiler:
             raise Unsupported("operator %r" % tok)
         return tok
 
+    def _unary_op(self, node):
+        """The leading prefix operator of a UNARY_OPERATOR (``&``/``*``/``!``/``-``/
+        ``++``/``--``), recovered from the node's own source text. Empty for a
+        postfix operator (text starts with the operand)."""
+        m = re.match(r"\s*(\+\+|--|[&*!~+-])", self.text(node))
+        return m.group(1) if m else ""
+
     def _unop(self, node):
         ch = list(node.get_children())
         if not ch:
             raise Unsupported("unary")
         operand = ch[0]
-        full = self.text(node)
-        inner = self.text(operand)
-        prefix = full[:full.find(inner)] if inner in full else full
-        pfx = prefix.strip()
+        pfx = self._unary_op(node)
         if pfx == "!":
             return "not %s" % self.expr(operand)
         if pfx == "-":
             return "-%s" % self.expr(operand)
+        if pfx == "~":
+            return "~%s" % self.expr(operand)
         if pfx == "&" or pfx == "*":
             raise Unsupported("pointer op '%s'" % pfx)
         if pfx in ("++", "--"):
@@ -293,6 +348,58 @@ class Transpiler:
         t = node.type
         return "nk_context" in t.spelling
 
+    # -- out-parameter widgets ----------------------------------------------
+    def _unwrap(self, node):
+        """Descend through single-child UNEXPOSED/PAREN wrappers."""
+        n = node
+        while n.kind in (CursorKind.UNEXPOSED_EXPR, CursorKind.PAREN_EXPR):
+            ch = list(n.get_children())
+            if len(ch) != 1:
+                break
+            n = ch[0]
+        return n
+
+    def _as_call(self, node):
+        """If node is a call (CALL_EXPR or multi-child UNEXPOSED_EXPR), return
+        (name, arg_nodes); else None."""
+        n = self._unwrap(node)
+        if n.kind == CursorKind.CALL_EXPR:
+            ch = list(n.get_children())
+            return (self._callee_name(ch[0]), ch[1:]) if ch else None
+        if n.kind == CursorKind.UNEXPOSED_EXPR:
+            ch = list(n.get_children())
+            if len(ch) >= 2 and self._callee_name(ch[0]):
+                return (self._callee_name(ch[0]), ch[1:])
+        return None
+
+    def _deref_amp(self, node):
+        """For an `&lvalue` arg, return the lvalue's Python text; else None."""
+        n = self._unwrap(node)
+        if n.kind == CursorKind.UNARY_OPERATOR and self._unary_op(n) == "&":
+            ch = list(n.get_children())
+            try:
+                return self.expr(ch[0])
+            except Unsupported:
+                return None
+        return None
+
+    def _try_outparam(self, name, args):
+        """Return (target, call_expr) for an out-param widget, or None."""
+        spec = OUTPARAM.get(name)
+        if not spec or spec["out"] >= len(args):
+            return None
+        lval = self._deref_amp(args[spec["out"]])
+        if lval is None:
+            return None
+        py_args = []
+        for i, a in enumerate(args):
+            if i == 0 and self._is_ctx(a):
+                continue
+            py_args.append(lval if i == spec["out"] else self.expr(a))
+        call = "nuklear.%s(%s)" % (spec["method"], ", ".join(py_args))
+        target = "(_changed, %s)" % lval if spec["ret"] == "tuple" else lval
+        return target, call
+
     # -- statement rendering --
     def stmt(self, indent, node):
         self.stmts += 1
@@ -328,6 +435,12 @@ class Transpiler:
             if k in (CursorKind.CALL_EXPR, CursorKind.BINARY_OPERATOR,
                      CursorKind.UNARY_OPERATOR, CursorKind.COMPOUND_ASSIGNMENT_OPERATOR,
                      CursorKind.UNEXPOSED_EXPR, CursorKind.PAREN_EXPR):
+                call = self._as_call(node)
+                if call and call[0] in OUTPARAM:
+                    op = self._try_outparam(*call)
+                    if op:
+                        self.emit(indent, "%s = %s" % op)
+                        return
                 self.emit(indent, self.expr(node))
                 return
             raise Unsupported(str(k))
@@ -388,6 +501,20 @@ class Transpiler:
     def if_stmt(self, indent, node):
         ch = list(node.get_children())
         cond, then = ch[0], ch[1]
+        # An out-param widget used as a condition (`if (nk_slider_int(...,&v,...))`)
+        # is hoisted: do the call, assign the new value, branch on the change flag.
+        call = self._as_call(cond)
+        if call and call[0] in OUTPARAM:
+            op = self._try_outparam(*call)
+            if op:
+                target, callexpr = op
+                self.emit(indent, "%s = %s" % (target, callexpr))
+                self.emit(indent, "if %s:" % ("_changed" if target.startswith("(") else target))
+                self.body(indent, then)
+                if len(ch) > 2:
+                    self.emit(indent, "else:")
+                    self.body(indent, ch[2])
+                return
         # A pointer/unsupported condition flags the whole if (fail loudly) rather
         # than emitting a half-translated branch.
         condpy = self.expr(cond)
@@ -445,6 +572,13 @@ class Transpiler:
         raise Unsupported("for-inc")
 
     def run(self, func_cursor):
+        # Non-ctx parameters become Python params (with `=0` defaults so the
+        # simple demo runner can still call `fn(nuklear)`).
+        self.params = []
+        for i, a in enumerate(func_cursor.get_arguments()):
+            if i == 0 and self._is_ctx(a):
+                continue
+            self.params.append(pyname(a.spelling or ("arg%d" % i)))
         body = None
         for c in func_cursor.get_children():
             if c.kind == CursorKind.COMPOUND_STMT:
@@ -488,7 +622,7 @@ def build_const_map():
         if isinstance(cls, type) and issubclass(cls, enum.Enum):
             for member in cls:
                 # member.name like WINDOW_BORDER -> NK_WINDOW_BORDER
-                cmap.setdefault("NK_" + member.name, "nk.%s.%s.value" % (cls_name, member.name))
+                cmap.setdefault("NK_" + member.name, "nk.%s.%s" % (cls_name, member.name))
     return cmap
 
 
@@ -560,7 +694,8 @@ def main():
         "import pynuklear as nk",
         "",
         "",
-        "def %s(nuklear):" % args.function,
+        "def %s(%s):" % (args.function,
+                         ", ".join(["nuklear"] + ["%s=0" % p for p in t.params])),
     ]
     text = "\n".join(header + t.out) + "\n"
     if args.output:

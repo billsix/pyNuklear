@@ -43,9 +43,20 @@ X_FLAGS_FOR_CONTAINER = -e DISPLAY=$(DISPLAY) \
 	-v /tmp/.X11-unix:/tmp/.X11-unix \
 	--security-opt label=type:container_runtime_t
 
-WAYLAND_FLAGS_FOR_CONTAINER = -e "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}" \
+# GPU render node for hardware GL (Wayland EGL / X11); skipped if /dev/dri absent.
+DRI_DEVICE := $(shell [ -d /dev/dri ] && echo "--device /dev/dri")
+
+# Wayland for the GUI demo (mechanism from modelviewprojection): the PyPI `glfw`
+# wheel bundles a Wayland-*only* libglfw, so point it at the SYSTEM Fedora libglfw
+# (a DUAL X11+Wayland build from the `glfw` rpm, pulled in by glfw-devel) via
+# PYGLFW_LIBRARY; GLFW then picks Wayland at runtime from WAYLAND_DISPLAY.
+# Needs libwayland-egl/libwayland-client/libxkbcommon in the image (Dockerfile).
+WAYLAND_FLAGS_FOR_CONTAINER = -e "XDG_SESSION_TYPE=wayland" \
+                              -e "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}" \
                               -e "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}" \
-                              -v "${XDG_RUNTIME_DIR}:${XDG_RUNTIME_DIR}"
+                              -e "PYGLFW_LIBRARY=/usr/lib64/libglfw.so.3" \
+                              -v "${XDG_RUNTIME_DIR}:${XDG_RUNTIME_DIR}" \
+                              $(DRI_DEVICE)
 
 .PHONY: all
 all: image shell ## Build the image and go into the shell
@@ -65,14 +76,23 @@ shell: image ## Get a shell into an ephemeral container made from the image
 		/shell.sh
 
 .PHONY: demo
-demo: image ## Build + run the GLFW/OpenGL3 demo (needs a host display)
+demo: image ## Build + run a demo (needs a host display). `make demo DEMO=overview` runs a generated one.
 	$(CONTAINER_CMD) run -it --rm \
 		--entrypoint /bin/bash \
 		$(FILES_TO_MOUNT) \
 		$(X_FLAGS_FOR_CONTAINER) \
 		$(WAYLAND_FLAGS_FOR_CONTAINER) \
+		-e PYNUKLEAR_DEMO=$(DEMO) \
 		$(CONTAINER_NAME) \
 		/demo.sh
+
+.PHONY: gen-demos
+gen-demos: image ## (container) regenerate all demos under src/pynuklear/demo/generated/
+	$(CONTAINER_CMD) run --rm \
+		--entrypoint /bin/bash \
+		$(FILES_TO_MOUNT) \
+		$(CONTAINER_NAME) \
+		-c 'cd /pyNuklear && bash tools/gen_all_demos.sh'
 
 .PHONY: generate
 generate: image ## (container) regenerate csrc/nuklear_ext_generated.inc from nuklear.h (libclang)

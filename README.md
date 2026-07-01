@@ -147,6 +147,21 @@ python -m pynuklear.demo.glfw_opengl3.demo
 # or:  python src/pynuklear/demo/glfw_opengl3/demo.py
 ```
 
+### Generated demos
+
+The Nuklear example programs (`overview`, `calculator`, …) can also be
+**transliterated** from C to Python by `tools/gen_demo.py` (see "The bindings are
+generated…" above) and run through a small host loop:
+
+```sh
+make gen-demos                          # regenerate src/pynuklear/demo/generated/
+python -m pynuklear.demo.run overview   # run a generated demo
+make demo DEMO=overview                 # ...or in-container, with display passthrough
+```
+
+The `overview` demo runs end-to-end from generated code; the others generate but
+need a hand pass to run (see `tasks/08-*` for the per-demo status).
+
 ## Project layout
 
 ```

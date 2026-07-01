@@ -26,7 +26,7 @@
 # ctypes -- it simply calls the nanobind-bound functions in `_nuklearc`.
 
 import inspect
-from enum import Enum
+from enum import Enum, IntEnum
 
 from pynuklear import _nuklearc as _nk
 
@@ -54,70 +54,70 @@ def callerFrameInfo():
 # ---------------------------------------------------------------------------
 # Enums (pure Python, unchanged from the historical API)
 # ---------------------------------------------------------------------------
-class Heading(Enum):
+class Heading(IntEnum):
     UP = 0
     RIGHT = 1
     DOWN = 2
     LEFT = 3
 
 
-class ButtonBehavior(Enum):
+class ButtonBehavior(IntEnum):
     BUTTON_DEFAULT = 0
     BUTTON_REPEATER = 1
 
 
-class Modify(Enum):
+class Modify(IntEnum):
     FIXED = 0
     MODIFIABLE = 1
 
 
-class Orientation(Enum):
+class Orientation(IntEnum):
     VERTICAL = 0
     HORIZONTAL = 1
 
 
-class CollapseStates(Enum):
+class CollapseStates(IntEnum):
     MINIMIZED = 0
     MAXIMIZED = 1
 
 
-class ShowStates(Enum):
+class ShowStates(IntEnum):
     HIDDEN = 0
     SHOWN = 1
 
 
-class ChartType(Enum):
+class ChartType(IntEnum):
     CHART_LINES = 0
     CHART_COLUMN = 1
     CHART_MAX = 2
 
 
-class ChartEvent(Enum):
+class ChartEvent(IntEnum):
     CHART_HOVERING = 1
     CHART_CLICKED = 2
 
 
-class ColorFormat(Enum):
+class ColorFormat(IntEnum):
     RGB = 0
     RGBA = 1
 
 
-class PopupType(Enum):
+class PopupType(IntEnum):
     POPUP_STATIC = 0
     POPUP_DYNAMIC = 1
 
 
-class LayoutFormat(Enum):
+class LayoutFormat(IntEnum):
     DYNAMIC = 0
     STATIC = 1
 
 
-class TreeType(Enum):
+class TreeType(IntEnum):
     TREE_NODE = 0
     TREE_TAB = 1
 
 
-class SymbolType(Enum):
+class SymbolType(IntEnum):
     SYMBOL_NONE = 0
     SYMBOL_X = 1
     SYMBOL_UNDERSCORE = 2
@@ -134,7 +134,7 @@ class SymbolType(Enum):
     SYMBOL_MAX = 13
 
 
-class Keys(Enum):
+class Keys(IntEnum):
     NONE = 0
     SHIFT = 1
     CTRL = 2
@@ -168,7 +168,7 @@ class Keys(Enum):
     MAX = 30
 
 
-class Buttons(Enum):
+class Buttons(IntEnum):
     LEFT = 0
     MIDDLE = 1
     RIGHT = 2
@@ -176,12 +176,12 @@ class Buttons(Enum):
     MAX = 4
 
 
-class AntiAliasing(Enum):
+class AntiAliasing(IntEnum):
     OFF = 0
     ON = 1
 
 
-class ConvertResult(Enum):
+class ConvertResult(IntEnum):
     SUCCESS = 0
     INVALID_PARAM = 1
     COMMAND_BUFFER_FULL = 1 << 0
@@ -189,7 +189,7 @@ class ConvertResult(Enum):
     ELEMENT_BUFFER_FULL = 1 << 2
 
 
-class PanelFlags(Enum):
+class PanelFlags(IntEnum):
     WINDOW_BORDER = 1 << 0
     WINDOW_MOVABLE = 1 << 1
     WINDOW_SCALABLE = 1 << 2
@@ -203,13 +203,13 @@ class PanelFlags(Enum):
     WINDOW_NO_INPUT = 1 << 10
 
 
-class WidgetLayoutStates(Enum):
+class WidgetLayoutStates(IntEnum):
     INVALID = 0
     VALID = 1
     ROM = 2
 
 
-class WidgetStates(Enum):
+class WidgetStates(IntEnum):
     MODIFIED = 1 << 0
     INACTIVE = 1 << 1
     ENTERED = 1 << 2
@@ -220,7 +220,7 @@ class WidgetStates(Enum):
     ACTIVE = ACTIVED | MODIFIED
 
 
-class TextAlign(Enum):
+class TextAlign(IntEnum):
     LEFT = 0x01
     CENTERED = 0x02
     RIGHT = 0x04
@@ -233,8 +233,8 @@ class TextAlign(Enum):
     TEXT_RIGHT = MIDDLE | RIGHT
 
 
-class EditFlags(Enum):
-    DEFAULT = 0,
+class EditFlags(IntEnum):
+    DEFAULT = 0
     READ_ONLY = 1 << 0
     AUTO_SELECT = 1 << 1
     SIG_ENTER = 1 << 2
@@ -249,14 +249,14 @@ class EditFlags(Enum):
     GOTO_END_ON_ACTIVATE = 1 << 11
 
 
-class EditTypes(Enum):
+class EditTypes(IntEnum):
     SIMPLE = EditFlags.ALWAYS_INSERT_MODE
     FIELD = SIMPLE.value | EditFlags.SELECTABLE.value | EditFlags.CLIPBOARD.value
     BOX = EditFlags.ALWAYS_INSERT_MODE.value | EditFlags.SELECTABLE.value | EditFlags.MULTILINE.value | EditFlags.ALLOW_TAB.value | EditFlags.CLIPBOARD.value
     EDITOR = EditFlags.SELECTABLE.value | EditFlags.MULTILINE.value | EditFlags.ALLOW_TAB.value | EditFlags.CLIPBOARD.value
 
 
-class EditEvents(Enum):
+class EditEvents(IntEnum):
     ACTIVE = 1 << 0
     INACTIVE = 1 << 1
     ACTIVATED = 1 << 2
@@ -264,7 +264,7 @@ class EditEvents(Enum):
     COMMITED = 1 << 4
 
 
-class StyleColors(Enum):
+class StyleColors(IntEnum):
     TEXT = 0
     WINDOW = 1
     HEADER = 2
@@ -296,7 +296,7 @@ class StyleColors(Enum):
     COUNT = 28
 
 
-class StyleCursor(Enum):
+class StyleCursor(IntEnum):
     ARROW = 0
     TEXT = 1
     MOVE = 2
@@ -307,39 +307,39 @@ class StyleCursor(Enum):
     COUN = 7
 
 
-class FontCoordType(Enum):
+class FontCoordType(IntEnum):
     UV = 0
     PIXEL = 1
 
 
-class FontAtlasFormat(Enum):
+class FontAtlasFormat(IntEnum):
     ALPHA8 = 0
     RGBA32 = 1
 
 
-class AllocationType(Enum):
+class AllocationType(IntEnum):
     FIXED = 0
     DYNAMIC = 1
 
 
-class BufferAllocationType(Enum):
+class BufferAllocationType(IntEnum):
     FRONT = 0
     BACK = 1
     MAX = 2
 
 
-class TextEditType(Enum):
+class TextEditType(IntEnum):
     SINGLE_LINE = 0
     MULTI_LINE = 1
 
 
-class TextEditMode(Enum):
+class TextEditMode(IntEnum):
     VIEW = 0
     INSERT = 1
     REPLACE = 2
 
 
-class CommandType(Enum):
+class CommandType(IntEnum):
     NOP = 0
     SCISSOR = 1
     LINE = 2
@@ -361,34 +361,34 @@ class CommandType(Enum):
     CUSTOM = 18
 
 
-class CommandScissor(Enum):
+class CommandScissor(IntEnum):
     OFF = 0
     ON = 1
 
 
-class DrawListStroke(Enum):
+class DrawListStroke(IntEnum):
     STROKE_OPEN = 0
     STROKE_CLOSED = 1
 
 
-class DrawVertexLayoutAttribute(Enum):
+class DrawVertexLayoutAttribute(IntEnum):
     POSITION = 0
     COLOR = 1
     TEXCOORD = 2
     ATTRIBUTE_COUNT = 3
 
 
-class StyleItemType(Enum):
+class StyleItemType(IntEnum):
     COLOR = 0
     IMAGE = 1
 
 
-class StyleHeaderAlign(Enum):
+class StyleHeaderAlign(IntEnum):
     LEFT = 0
     RIGHT = 1
 
 
-class PanelType(Enum):
+class PanelType(IntEnum):
     WINDOW = 1 << 0
     GROUP = 1 << 1
     POPUP = 1 << 2
@@ -398,13 +398,13 @@ class PanelType(Enum):
     TOOLTIP = 1 << 7
 
 
-class PanelSet(Enum):
+class PanelSet(IntEnum):
     NONBLOCK = PanelType.CONTEXTUAL.value | PanelType.COMBO.value | PanelType.MENU.value | PanelType.TOOLTIP.value
     POPUP = NONBLOCK | PanelType.POPUP.value
     SUB = POPUP | PanelType.GROUP.value
 
 
-class PanelRowLayoutType(Enum):
+class PanelRowLayoutType(IntEnum):
     DYNAMIC_FIXED = 0
     DYNAMIC_ROW = 1
     DYNAMIC_FREE = 2
@@ -444,6 +444,20 @@ filter_binary = 6
 class NuklearContext:
     def __init__(self, ctx):
         self.ctx = ctx
+
+    # Methods with special handling (enums, out-params, tuples) are defined
+    # explicitly below. For every OTHER bound function, fall back to calling the
+    # raw `_nuklearc.nk_<name>(self.ctx, *args)` -- this auto-exposes the full
+    # ~230-function binding surface as `nuklear.<name>(...)` so the generated
+    # demos (and callers) can reach functions without a hand-written wrapper.
+    def __getattr__(self, name):
+        if name.startswith("_") or name == "ctx":
+            raise AttributeError(name)
+        fn = getattr(_nk, "nk_" + name, None)
+        if fn is None:
+            raise AttributeError(name)
+        ctx = self.ctx
+        return lambda *args: fn(ctx, *args)
 
 
 # --- Context ---------------------------------------------------------------

@@ -121,3 +121,7 @@ pynuklear-*.tar
 csrc/nuklear_ext_generated.inc
 # Generated demo samples (tools/gen_demo.py output)
 tools/gen_demo_samples/*.gen.py
+
+# Generated demo modules (tools/gen_demo.py -> make gen-demos)
+src/pynuklear/demo/generated/*.py
+!src/pynuklear/demo/generated/__init__.py
