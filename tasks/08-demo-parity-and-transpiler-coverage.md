@@ -57,12 +57,33 @@ Also fixed this pass: enum constants resolve generically (the demo's own `enum t
 → its int value), `nk_labelf` renders as Python `%`-formatting, and the Wayland
 image needed `libwayland-cursor` + `libdecor` (added to the Dockerfile).
 
-## Remaining (documented follow-up, NOT done)
-- **Box analysis** (address-taken locals → 1-elem lists) → calculator runs.
-- **switch → if/elif** + demo-local enum constants → style runs (partially).
-- Binding + wrapper for `checkbox_flags_label`/`combobox`/`knob`/`checkbox_label_align`
-  → the last ~21 flagged overview widgets appear.
-- Global/static struct state modelling → node_editor.
+## Update 2026-07-01 — calculator calculates + tree-expand fixed + version skew
+
+- **Box analysis + static persistence DONE** → **calculator is 100% transliterated
+  and actually calculates.** `static` locals persist in the function's `__dict__`
+  (`_st`), scalars boxed as 1-element lists so `double *current=&a` aliases them;
+  added C-integer division (`//`), char↔int (`ord`), `&arr[i]`→char, pointer
+  identity (`is`/`is not`), and the `snprintf`/`edit_string`/`atof` display.
+- **Tree-expand bug FIXED** (Bill: "expanding parts of the tree errors out"). The
+  inner tree code only runs when a tree is open, so headless-minimized tests missed
+  it. Root cause was the **version skew**: the vendored examples are nuklear **4.x**
+  but the vendored `contrib/nuklear/nuklear.h` is **1.32.0**, so symbols like
+  `NK_SYMBOL_TRIANGLE_UP_OUTLINE`/`nk_knob`/`nk_checkbox_flags_label` are undefined →
+  clang error-recovery drops args (`button_symbol()` with no arg). Fixes, all
+  general: flag any statement overlapping a **parse error**; flag calls to
+  **unbound** functions; flag **unresolved NK_** constants; map `<limits.h>` macros
+  (INT_MAX…) + strip int suffixes. Trees-expanded overview now runs clean.
+- **"Only the vendored nuklear"** (Bill): gen_demo + gen-demos now use only
+  `contrib/nuklear/nuklear.h` + `tools/gen_demo_samples/*.c`; no `/foo/opt/Nuklear`.
+  The examples are still a newer nuklear than the vendored header, but the transpiler
+  now degrades gracefully on every mismatch. Clean long-term fix = align versions
+  (fetch 1.32.0 examples, or bump the vendored header to 4.x — the latter would also
+  *bind* knob/checkbox_flags and make more widgets appear). Left for Bill to choose.
+
+## Remaining follow-up
+- node_editor: file-level `static struct nodeEditor` graph state (opens, logic skipped).
+- style: `switch` → if/elif (opens; it's a style-setter anyway).
+- Version alignment of the vendored examples vs header (see above).
 
 ## Goal (Bill's asks, 2026-06-30)
 
