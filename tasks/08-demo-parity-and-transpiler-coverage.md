@@ -39,12 +39,23 @@ generated demo: `python -m pynuklear.demo.run <name>`. `tools/gen_all_demos.sh` 
 Example `.c` files vendored (public domain) under `tools/gen_demo_samples/`.
 
 ### Per-demo parity status (validated headless, Xvfb+llvmpipe)
-| demo | transliterated | runs? | blocker |
-|------|----------------|-------|---------|
-| overview    | 86% | **YES** | — (flagged bits are unbound fns like checkbox_flags_label) |
-| calculator  | 78% | no | pointer box-analysis (`current=&a; *current=…`) + char buffer/snprintf |
-| node_editor | 77% | no | file-level `static struct node_editor nodeEditor` state |
-| style (set_style) | 23% | no | `switch` + the demo's own `enum theme` + a style-field API (mostly `ctx->style.*=…`, flagged) |
+**All four now open a window without crashing** (2026-07-01). A later robustness
+pass made the transpiler *flag* (skip) any statement that reads a variable whose
+declaration was itself flagged (pointer/array/struct/global) -- so a demo degrades
+gracefully (skips that widget) instead of NameError-crashing. This lowered the
+transliteration % (it now means "actually works" rather than "rendered"), but every
+demo runs.
+
+| demo | transliterated | runs? | notes |
+|------|----------------|-------|-------|
+| overview    | 77% | **YES, fully functional** | 248 widget calls; only genuinely-unbound fns (checkbox_flags_label, knob, …) + the mouse-`in->` section are skipped |
+| calculator  | 76% | **opens** | buttons/layout show; the pointer/buffer arithmetic (`*current`, `buffer`) is skipped, so it doesn't compute yet — needs box-analysis |
+| node_editor | 31% | **opens** | window shows; the graph logic (file-level `static struct nodeEditor`) is skipped |
+| style (set_style) | 3% | **opens** | it's a style-*setter* (no window content of its own); the `switch`/`ctx->style.*=…` body is skipped |
+
+Also fixed this pass: enum constants resolve generically (the demo's own `enum theme`
+→ its int value), `nk_labelf` renders as Python `%`-formatting, and the Wayland
+image needed `libwayland-cursor` + `libdecor` (added to the Dockerfile).
 
 ## Remaining (documented follow-up, NOT done)
 - **Box analysis** (address-taken locals → 1-elem lists) → calculator runs.

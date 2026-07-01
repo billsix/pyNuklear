@@ -73,6 +73,10 @@ class Transpiler:
         self.out = []
         self.unsupported = 0
         self.stmts = 0
+        # Names whose declaration was flagged (pointer/array/struct locals). Any
+        # later statement that *reads* one of these is flagged too, so the demo
+        # degrades gracefully (skips that widget) instead of NameError-crashing.
+        self.undefined = set()
 
     # -- source helpers --
     def text(self, node):
@@ -205,6 +209,20 @@ class Transpiler:
             # that would NameError at runtime.
             if nm == "ctx":
                 raise Unsupported("ctx reference")
+            if pyname(nm) in self.undefined:
+                raise Unsupported("uses undefined %s" % nm)
+            ref = node.referenced
+            if ref is not None:
+                # A demo's own enum constant (e.g. THEME_WHITE, MENU_FILE) ->
+                # its integer value (only NK_* get the nice symbolic form above).
+                if ref.kind == CursorKind.ENUM_CONSTANT_DECL:
+                    return str(ref.enum_value)
+                # A file-level global/static (e.g. node_editor's `nodeEditor`
+                # struct) has no transpiled Python equivalent -> flag it.
+                sp = ref.semantic_parent
+                if ref.kind == CursorKind.VAR_DECL and sp is not None \
+                        and sp.kind == CursorKind.TRANSLATION_UNIT:
+                    raise Unsupported("global var %s" % nm)
             return pyname(nm)
         if k == CursorKind.BINARY_OPERATOR or k == CursorKind.COMPOUND_ASSIGNMENT_OPERATOR:
             ch = list(node.get_children())
@@ -334,6 +352,17 @@ class Transpiler:
 
     def _call_from(self, callee, args):
         name = self._callee_name(callee)
+        if name == "nk_labelf":
+            # nk_labelf(ctx, align, fmt, args...) is printf-style; pyNuklear's
+            # labelf takes (align, text), so format in Python.
+            rest = args[1:] if args and self._is_ctx(args[0]) else args
+            if len(rest) >= 2:
+                align, fmt = self.expr(rest[0]), self.expr(rest[1])
+                fa = [self.expr(a) for a in rest[2:]]
+                if fa:
+                    return "nuklear.labelf(%s, %s %% (%s,))" % (align, fmt, ", ".join(fa))
+                return "nuklear.labelf(%s, %s)" % (align, fmt)
+            raise Unsupported("labelf arity")
         if name in STRUCT_CTORS:
             return "%s(%s)" % (STRUCT_CTORS[name], self._render_args(args))
         if name.startswith("nk_"):
@@ -474,9 +503,16 @@ class Transpiler:
             if v.kind != CursorKind.VAR_DECL:
                 self.unsup(indent, v, "non-var decl")
                 continue
-            # pointers -> unsupported (no Python equivalent without box analysis)
+            nm = pyname(v.spelling)
+            # pointers / structs -> unsupported (no Python equivalent without box
+            # analysis / struct modelling). Record the name so later uses flag too.
             if v.type.kind == TypeKind.POINTER:
                 self.unsup(indent, v, "pointer local")
+                self.undefined.add(nm)
+                continue
+            if v.type.get_canonical().kind == TypeKind.RECORD:
+                self.unsup(indent, v, "struct local")
+                self.undefined.add(nm)
                 continue
             init = [c for c in v.get_children() if c.kind.is_expression()]
             # arrays: a char array initialized from a string literal maps cleanly
@@ -484,19 +520,21 @@ class Transpiler:
             if v.type.kind in (TypeKind.CONSTANTARRAY, TypeKind.INCOMPLETEARRAY,
                                TypeKind.VARIABLEARRAY):
                 if init and self._has_string(init[-1]):
-                    self.emit(indent, "%s = %s" % (pyname(v.spelling), self.expr(init[-1])))
+                    self.emit(indent, "%s = %s" % (nm, self.expr(init[-1])))
                 else:
                     self.unsup(indent, v, "array local")
+                    self.undefined.add(nm)
                 continue
             if init:
                 try:
-                    self.emit(indent, "%s = %s" % (pyname(v.spelling), self.expr(init[-1])))
+                    self.emit(indent, "%s = %s" % (nm, self.expr(init[-1])))
                 except Unsupported as e:
                     self.unsup(indent, v, str(e))
+                    self.undefined.add(nm)
             else:
                 # default-initialize by type
                 default = "0.0" if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE) else "0"
-                self.emit(indent, "%s = %s" % (pyname(v.spelling), default))
+                self.emit(indent, "%s = %s" % (nm, default))
 
     def if_stmt(self, indent, node):
         ch = list(node.get_children())
