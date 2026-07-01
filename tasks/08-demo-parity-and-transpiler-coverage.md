@@ -73,17 +73,20 @@ image needed `libwayland-cursor` + `libdecor` (added to the Dockerfile).
   general: flag any statement overlapping a **parse error**; flag calls to
   **unbound** functions; flag **unresolved NK_** constants; map `<limits.h>` macros
   (INT_MAX…) + strip int suffixes. Trees-expanded overview now runs clean.
-- **"Only the vendored nuklear"** (Bill): gen_demo + gen-demos now use only
-  `contrib/nuklear/nuklear.h` + `tools/gen_demo_samples/*.c`; no `/foo/opt/Nuklear`.
-  The examples are still a newer nuklear than the vendored header, but the transpiler
-  now degrades gracefully on every mismatch. Clean long-term fix = align versions
-  (fetch 1.32.0 examples, or bump the vendored header to 4.x — the latter would also
-  *bind* knob/checkbox_flags and make more widgets appear). Left for Bill to choose.
+- **"Only the vendored nuklear" + version alignment — DONE** (Bill chose "get
+  1.32.0 examples"). Re-vendored `tools/gen_demo_samples/{overview,calculator,
+  node_editor,style}.c` from the **1.32.0-era commit `f7833d0`** (2017-12) of the
+  external Nuklear history — a one-time read-only extraction. They now MATCH the
+  vendored `contrib/nuklear/nuklear.h` (1.32.0): the nuklear API resolves with zero
+  version-skew symbols (calculator: 0 unsupported). gen_demo's parse wrapper gained
+  `<time.h>`/`<assert.h>` + the demos' own `LEN`/`MIN`/`MAX` macros; `nk_labelf` now
+  only applies Python `%` when the conversion-specifier count matches the args
+  (a 1.32.0 demo passes a value to a spec-less "Progressbar" format). The general
+  robustness (parse-error / unbound / unresolved-NK flagging) stays as a safety net.
 
 ## Remaining follow-up
 - node_editor: file-level `static struct nodeEditor` graph state (opens, logic skipped).
 - style: `switch` → if/elif (opens; it's a style-setter anyway).
-- Version alignment of the vendored examples vs header (see above).
 
 ## Goal (Bill's asks, 2026-06-30)
 

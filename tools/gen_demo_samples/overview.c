@@ -1,35 +1,33 @@
-#include <limits.h> /* INT_MAX */
-#include <time.h> /* struct tm, localtime */
 
 static int
 overview(struct nk_context *ctx)
 {
     /* window flags */
-    static nk_bool show_menu = nk_true;
-    static nk_flags window_flags = NK_WINDOW_TITLE|NK_WINDOW_BORDER|NK_WINDOW_SCALABLE|NK_WINDOW_MOVABLE|NK_WINDOW_MINIMIZABLE|NK_WINDOW_SCROLL_AUTO_HIDE;
-    nk_flags actual_window_flags = 0;
-
-    /* widget flags */
-    static nk_bool disable_widgets = nk_false;
+    static int show_menu = nk_true;
+    static int titlebar = nk_true;
+    static int border = nk_true;
+    static int resize = nk_true;
+    static int movable = nk_true;
+    static int no_scrollbar = nk_false;
+    static int scale_left = nk_false;
+    static nk_flags window_flags = 0;
+    static int minimizable = nk_true;
 
     /* popups */
     static enum nk_style_header_align header_align = NK_HEADER_RIGHT;
-    static nk_bool show_app_about = nk_false;
-
-#ifdef INCLUDE_STYLE
-    /* styles */
-    static const char* themes[] = {"Black", "White", "Red", "Blue", "Dark", "Dracula",
-      "Catppucin Latte", "Catppucin Frappe", "Catppucin Macchiato", "Catppucin Mocha"};
-    static int current_theme = 0;
-#endif
+    static int show_app_about = nk_false;
 
     /* window flags */
+    window_flags = 0;
     ctx->style.window.header.align = header_align;
+    if (border) window_flags |= NK_WINDOW_BORDER;
+    if (resize) window_flags |= NK_WINDOW_SCALABLE;
+    if (movable) window_flags |= NK_WINDOW_MOVABLE;
+    if (no_scrollbar) window_flags |= NK_WINDOW_NO_SCROLLBAR;
+    if (scale_left) window_flags |= NK_WINDOW_SCALE_LEFT;
+    if (minimizable) window_flags |= NK_WINDOW_MINIMIZABLE;
 
-    actual_window_flags = window_flags;
-    if (!(actual_window_flags & NK_WINDOW_TITLE))
-        actual_window_flags &= ~(NK_WINDOW_MINIMIZABLE|NK_WINDOW_CLOSABLE);
-    if (nk_begin(ctx, "Overview", nk_rect(10, 10, 400, 600), actual_window_flags))
+    if (nk_begin(ctx, "Overview", nk_rect(10, 10, 400, 600), window_flags))
     {
         if (show_menu)
         {
@@ -37,17 +35,16 @@ overview(struct nk_context *ctx)
             enum menu_states {MENU_DEFAULT, MENU_WINDOWS};
             static nk_size mprog = 60;
             static int mslider = 10;
-            static nk_bool mcheck = nk_true;
-            nk_menubar_begin(ctx);
+            static int mcheck = nk_true;
 
-            /* menu #1 */
-            nk_layout_row_begin(ctx, NK_STATIC, 25, 5);
+            nk_menubar_begin(ctx);
+            nk_layout_row_begin(ctx, NK_STATIC, 25, 4);
             nk_layout_row_push(ctx, 45);
             if (nk_menu_begin_label(ctx, "MENU", NK_TEXT_LEFT, nk_vec2(120, 200)))
             {
                 static size_t prog = 40;
                 static int slider = 10;
-                static nk_bool check = nk_true;
+                static int check = nk_true;
                 nk_layout_row_dynamic(ctx, 25, 1);
                 if (nk_menu_item_label(ctx, "Hide", NK_TEXT_LEFT))
                     show_menu = nk_false;
@@ -58,59 +55,6 @@ overview(struct nk_context *ctx)
                 nk_checkbox_label(ctx, "check", &check);
                 nk_menu_end(ctx);
             }
-            /* menu #2 */
-            nk_layout_row_push(ctx, 60);
-            if (nk_menu_begin_label(ctx, "ADVANCED", NK_TEXT_LEFT, nk_vec2(200, 600)))
-            {
-                enum menu_state {MENU_NONE,MENU_FILE, MENU_EDIT,MENU_VIEW,MENU_CHART};
-                static enum menu_state menu_state = MENU_NONE;
-                enum nk_collapse_states state;
-
-                state = (menu_state == MENU_FILE) ? NK_MAXIMIZED: NK_MINIMIZED;
-                if (nk_tree_state_push(ctx, NK_TREE_TAB, "FILE", &state)) {
-                    menu_state = MENU_FILE;
-                    nk_menu_item_label(ctx, "New", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Open", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Save", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Close", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Exit", NK_TEXT_LEFT);
-                    nk_tree_pop(ctx);
-                } else menu_state = (menu_state == MENU_FILE) ? MENU_NONE: menu_state;
-
-                state = (menu_state == MENU_EDIT) ? NK_MAXIMIZED: NK_MINIMIZED;
-                if (nk_tree_state_push(ctx, NK_TREE_TAB, "EDIT", &state)) {
-                    menu_state = MENU_EDIT;
-                    nk_menu_item_label(ctx, "Copy", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Delete", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Cut", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Paste", NK_TEXT_LEFT);
-                    nk_tree_pop(ctx);
-                } else menu_state = (menu_state == MENU_EDIT) ? MENU_NONE: menu_state;
-
-                state = (menu_state == MENU_VIEW) ? NK_MAXIMIZED: NK_MINIMIZED;
-                if (nk_tree_state_push(ctx, NK_TREE_TAB, "VIEW", &state)) {
-                    menu_state = MENU_VIEW;
-                    nk_menu_item_label(ctx, "About", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Options", NK_TEXT_LEFT);
-                    nk_menu_item_label(ctx, "Customize", NK_TEXT_LEFT);
-                    nk_tree_pop(ctx);
-                } else menu_state = (menu_state == MENU_VIEW) ? MENU_NONE: menu_state;
-
-                state = (menu_state == MENU_CHART) ? NK_MAXIMIZED: NK_MINIMIZED;
-                if (nk_tree_state_push(ctx, NK_TREE_TAB, "CHART", &state)) {
-                    size_t i = 0;
-                    const float values[]={26.0f,13.0f,30.0f,15.0f,25.0f,10.0f,20.0f,40.0f,12.0f,8.0f,22.0f,28.0f};
-                    menu_state = MENU_CHART;
-                    nk_layout_row_dynamic(ctx, 150, 1);
-                    nk_chart_begin(ctx, NK_CHART_COLUMN, NK_LEN(values), 0, 50);
-                    for (i = 0; i < NK_LEN(values); ++i)
-                        nk_chart_push(ctx, values[i]);
-                    nk_chart_end(ctx);
-                    nk_tree_pop(ctx);
-                } else menu_state = (menu_state == MENU_CHART) ? MENU_NONE: menu_state;
-                nk_menu_end(ctx);
-            }
-            /* menu widgets */
             nk_layout_row_push(ctx, 70);
             nk_progress(ctx, &mprog, 100, NK_MODIFIABLE);
             nk_slider_int(ctx, 0, &mslider, 16, 1);
@@ -132,47 +76,25 @@ overview(struct nk_context *ctx)
             } else show_app_about = nk_false;
         }
 
-#ifdef INCLUDE_STYLE
-        /* style selector */
-        nk_layout_row_dynamic(ctx, 0, 2);
-        {
-            int new_theme;
-            nk_label(ctx, "Style:", NK_TEXT_LEFT);
-            new_theme = nk_combo(ctx, themes, NK_LEN(themes), current_theme, 25, nk_vec2(200, 200));
-            if (new_theme != current_theme) {
-                current_theme = new_theme;
-                set_style(ctx, current_theme);
-            }
-        }
-#endif
-
         /* window flags */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Window", NK_MINIMIZED)) {
             nk_layout_row_dynamic(ctx, 30, 2);
+            nk_checkbox_label(ctx, "Titlebar", &titlebar);
             nk_checkbox_label(ctx, "Menu", &show_menu);
-            nk_checkbox_flags_label(ctx, "Titlebar", &window_flags, NK_WINDOW_TITLE);
-            nk_checkbox_flags_label(ctx, "Border", &window_flags, NK_WINDOW_BORDER);
-            nk_checkbox_flags_label(ctx, "Resizable", &window_flags, NK_WINDOW_SCALABLE);
-            nk_checkbox_flags_label(ctx, "Movable", &window_flags, NK_WINDOW_MOVABLE);
-            nk_checkbox_flags_label(ctx, "No Scrollbar", &window_flags, NK_WINDOW_NO_SCROLLBAR);
-            nk_checkbox_flags_label(ctx, "Minimizable", &window_flags, NK_WINDOW_MINIMIZABLE);
-            nk_checkbox_flags_label(ctx, "Scale Left", &window_flags, NK_WINDOW_SCALE_LEFT);
-            nk_checkbox_label(ctx, "Disable widgets", &disable_widgets);
+            nk_checkbox_label(ctx, "Border", &border);
+            nk_checkbox_label(ctx, "Resizable", &resize);
+            nk_checkbox_label(ctx, "Movable", &movable);
+            nk_checkbox_label(ctx, "No Scrollbar", &no_scrollbar);
+            nk_checkbox_label(ctx, "Minimizable", &minimizable);
+            nk_checkbox_label(ctx, "Scale Left", &scale_left);
             nk_tree_pop(ctx);
         }
-
-        if (disable_widgets)
-        	nk_widget_disable_begin(ctx);
 
         if (nk_tree_push(ctx, NK_TREE_TAB, "Widgets", NK_MINIMIZED))
         {
             enum options {A,B,C};
-            static nk_bool checkbox_left_text_left;
-            static nk_bool checkbox_centered_text_right;
-            static nk_bool checkbox_right_text_right;
-            static nk_bool checkbox_right_text_left;
-            static int option_left;
-            static int option_right;
+            static int checkbox;
+            static int option;
             if (nk_tree_push(ctx, NK_TREE_NODE, "Text", NK_MINIMIZED))
             {
                 /* Text Widgets */
@@ -205,31 +127,17 @@ overview(struct nk_context *ctx)
 
                 nk_layout_row_static(ctx, 25, 25, 8);
                 nk_button_symbol(ctx, NK_SYMBOL_CIRCLE_SOLID);
-                nk_button_symbol(ctx, NK_SYMBOL_RECT_SOLID);
                 nk_button_symbol(ctx, NK_SYMBOL_CIRCLE_OUTLINE);
+                nk_button_symbol(ctx, NK_SYMBOL_RECT_SOLID);
                 nk_button_symbol(ctx, NK_SYMBOL_RECT_OUTLINE);
                 nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_UP);
-                nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_RIGHT);
                 nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_DOWN);
                 nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_LEFT);
-                nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_UP_OUTLINE);
-                nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_RIGHT_OUTLINE);
-                nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_DOWN_OUTLINE);
-                nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_LEFT_OUTLINE);
-                nk_button_symbol(ctx, NK_SYMBOL_CHEVRON_UP);
-                nk_button_symbol(ctx, NK_SYMBOL_CHEVRON_RIGHT);
-                nk_button_symbol(ctx, NK_SYMBOL_CHEVRON_DOWN);
-                nk_button_symbol(ctx, NK_SYMBOL_CHEVRON_LEFT);
-                nk_button_symbol(ctx, NK_SYMBOL_HAMBURGER);
-                nk_button_symbol(ctx, NK_SYMBOL_X);
-                nk_button_symbol(ctx, NK_SYMBOL_UNDERSCORE);
-                nk_button_symbol(ctx, NK_SYMBOL_PLUS);
-                nk_button_symbol(ctx, NK_SYMBOL_MINUS);
+                nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_RIGHT);
 
                 nk_layout_row_static(ctx, 30, 100, 2);
                 nk_button_symbol_label(ctx, NK_SYMBOL_TRIANGLE_LEFT, "prev", NK_TEXT_RIGHT);
                 nk_button_symbol_label(ctx, NK_SYMBOL_TRIANGLE_RIGHT, "next", NK_TEXT_LEFT);
-
                 nk_tree_pop(ctx);
             }
 
@@ -238,9 +146,7 @@ overview(struct nk_context *ctx)
                 /* Basic widgets */
                 static int int_slider = 5;
                 static float float_slider = 2.5f;
-                static int int_knob = 5;
-                static float float_knob = 2.5f;
-                static nk_size prog_value = 40;
+                static size_t prog_value = 40;
                 static float property_float = 2;
                 static int property_int = 10;
                 static int property_neg = 10;
@@ -252,23 +158,15 @@ overview(struct nk_context *ctx)
                 static int range_int_value = 2048;
                 static int range_int_max = 4096;
                 static const float ratio[] = {120, 150};
-                static int range_int_value_hidden = 2048;
 
-                nk_layout_row_dynamic(ctx, 0, 1);
-                nk_checkbox_label(ctx, "CheckLeft TextLeft", &checkbox_left_text_left);
-                nk_checkbox_label_align(ctx, "CheckCenter TextRight", &checkbox_centered_text_right, NK_WIDGET_ALIGN_CENTERED | NK_WIDGET_ALIGN_MIDDLE, NK_TEXT_RIGHT);
-                nk_checkbox_label_align(ctx, "CheckRight TextRight", &checkbox_right_text_right, NK_WIDGET_LEFT, NK_TEXT_RIGHT);
-                nk_checkbox_label_align(ctx, "CheckRight TextLeft", &checkbox_right_text_left, NK_WIDGET_RIGHT, NK_TEXT_LEFT);
+                nk_layout_row_static(ctx, 30, 100, 1);
+                nk_checkbox_label(ctx, "Checkbox", &checkbox);
 
                 nk_layout_row_static(ctx, 30, 80, 3);
-                option_left = nk_option_label(ctx, "optionA", option_left == A) ? A : option_left;
-                option_left = nk_option_label(ctx, "optionB", option_left == B) ? B : option_left;
-                option_left = nk_option_label(ctx, "optionC", option_left == C) ? C : option_left;
+                option = nk_option_label(ctx, "optionA", option == A) ? A : option;
+                option = nk_option_label(ctx, "optionB", option == B) ? B : option;
+                option = nk_option_label(ctx, "optionC", option == C) ? C : option;
 
-                nk_layout_row_static(ctx, 30, 80, 3);
-                option_right = nk_option_label_align(ctx, "optionA", option_right == A, NK_WIDGET_RIGHT, NK_TEXT_RIGHT) ? A : option_right;
-                option_right = nk_option_label_align(ctx, "optionB", option_right == B, NK_WIDGET_RIGHT, NK_TEXT_RIGHT) ? B : option_right;
-                option_right = nk_option_label_align(ctx, "optionC", option_right == C, NK_WIDGET_RIGHT, NK_TEXT_RIGHT) ? C : option_right;
 
                 nk_layout_row(ctx, NK_STATIC, 30, 2, ratio);
                 nk_labelf(ctx, NK_TEXT_LEFT, "Slider int");
@@ -276,20 +174,14 @@ overview(struct nk_context *ctx)
 
                 nk_label(ctx, "Slider float", NK_TEXT_LEFT);
                 nk_slider_float(ctx, 0, &float_slider, 5.0, 0.5f);
-                nk_labelf(ctx, NK_TEXT_LEFT, "Progressbar: %u" , (int)prog_value);
+                nk_labelf(ctx, NK_TEXT_LEFT, "Progressbar" , prog_value);
                 nk_progress(ctx, &prog_value, 100, NK_MODIFIABLE);
-
-                nk_layout_row(ctx, NK_STATIC, 40, 2, ratio);
-                nk_labelf(ctx, NK_TEXT_LEFT, "Knob int: %d", int_knob);
-                nk_knob_int(ctx, 0, &int_knob, 10, 1, NK_DOWN, 60.0f);
-                nk_labelf(ctx, NK_TEXT_LEFT, "Knob float: %.2f", float_knob);
-                nk_knob_float(ctx, 0, &float_knob, 5.0, 0.5f, NK_DOWN, 60.0f);
 
                 nk_layout_row(ctx, NK_STATIC, 25, 2, ratio);
                 nk_label(ctx, "Property float:", NK_TEXT_LEFT);
                 nk_property_float(ctx, "Float:", 0, &property_float, 64.0f, 0.1f, 0.2f);
                 nk_label(ctx, "Property int:", NK_TEXT_LEFT);
-                nk_property_int(ctx, "Int:", 0, &property_int, 100, 1, 1);
+                nk_property_int(ctx, "Int:", 0, &property_int, 100.0f, 1, 1);
                 nk_label(ctx, "Property neg:", NK_TEXT_LEFT);
                 nk_property_int(ctx, "Neg:", -10, &property_neg, 10, 1, 1);
 
@@ -304,29 +196,6 @@ overview(struct nk_context *ctx)
                 nk_property_int(ctx, "#neg:", range_int_min, &range_int_value, range_int_max, 1, 10);
                 nk_property_int(ctx, "#max:", range_int_min, &range_int_max, INT_MAX, 1, 10);
 
-                nk_layout_row_dynamic(ctx, 0, 2);
-                nk_label(ctx, "Hidden Label:", NK_TEXT_LEFT);
-                nk_property_int(ctx, "##Hidden Label", range_int_min, &range_int_value_hidden, INT_MAX, 1, 10);
-
-                nk_tree_pop(ctx);
-            }
-
-            if (nk_tree_push(ctx, NK_TREE_NODE, "Inactive", NK_MINIMIZED))
-            {
-                static nk_bool inactive = 1;
-                nk_layout_row_dynamic(ctx, 30, 1);
-                nk_checkbox_label(ctx, "Inactive", &inactive);
-
-                nk_layout_row_static(ctx, 30, 80, 1);
-                if (inactive) {
-                    nk_widget_disable_begin(ctx);
-                }
-
-                if (nk_button_label(ctx, "button"))
-                    fprintf(stdout, "button pressed\n");
-
-                nk_widget_disable_end(ctx);
-
                 nk_tree_pop(ctx);
             }
 
@@ -334,7 +203,7 @@ overview(struct nk_context *ctx)
             {
                 if (nk_tree_push(ctx, NK_TREE_NODE, "List", NK_MINIMIZED))
                 {
-                    static nk_bool selected[4] = {nk_false, nk_false, nk_true, nk_false};
+                    static int selected[4] = {nk_false, nk_false, nk_true, nk_false};
                     nk_layout_row_static(ctx, 18, 100, 1);
                     nk_selectable_label(ctx, "Selectable", NK_TEXT_LEFT, &selected[0]);
                     nk_selectable_label(ctx, "Selectable", NK_TEXT_LEFT, &selected[1]);
@@ -346,7 +215,7 @@ overview(struct nk_context *ctx)
                 if (nk_tree_push(ctx, NK_TREE_NODE, "Grid", NK_MINIMIZED))
                 {
                     int i;
-                    static nk_bool selected[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+                    static int selected[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
                     nk_layout_row_static(ctx, 50, 50, 4);
                     for (i = 0; i < 16; ++i) {
                         if (nk_selectable_label(ctx, "Z", NK_TEXT_CENTERED, &selected[i])) {
@@ -393,10 +262,10 @@ overview(struct nk_context *ctx)
                  */
                 static float chart_selection = 8.0f;
                 static int current_weapon = 0;
-                static nk_bool check_values[5];
+                static int check_values[5];
                 static float position[3];
                 static struct nk_color combo_color = {130, 50, 50, 255};
-                static struct nk_colorf combo_color2 = {0.509f, 0.705f, 0.2f, 1.0f};
+                static struct nk_color combo_color2 = {130, 180, 50, 255};
                 static size_t prog_a =  20, prog_b = 40, prog_c = 10, prog_d = 90;
                 static const char *weapons[] = {"Fist","Pistol","Shotgun","Plasma","BFG"};
 
@@ -405,7 +274,7 @@ overview(struct nk_context *ctx)
 
                 /* default combobox */
                 nk_layout_row_static(ctx, 25, 200, 1);
-                current_weapon = nk_combo(ctx, weapons, NK_LEN(weapons), current_weapon, 25, nk_vec2(200,200));
+                current_weapon = nk_combo(ctx, weapons, LEN(weapons), current_weapon, 25, nk_vec2(200,200));
 
                 /* slider color combobox */
                 if (nk_combo_begin_color(ctx, combo_color, nk_vec2(200,200))) {
@@ -421,8 +290,9 @@ overview(struct nk_context *ctx)
                     combo_color.a = (nk_byte)nk_slide_int(ctx, 0, combo_color.a , 255, 5);
                     nk_combo_end(ctx);
                 }
+
                 /* complex color combobox */
-                if (nk_combo_begin_color(ctx, nk_rgb_cf(combo_color2), nk_vec2(200,400))) {
+                if (nk_combo_begin_color(ctx, combo_color2, nk_vec2(200,400))) {
                     enum color_mode {COL_RGB, COL_HSV};
                     static int col_mode = COL_RGB;
                     #ifndef DEMO_DO_NOT_USE_COLOR_PICKER
@@ -436,21 +306,22 @@ overview(struct nk_context *ctx)
 
                     nk_layout_row_dynamic(ctx, 25, 1);
                     if (col_mode == COL_RGB) {
-                        combo_color2.r = nk_propertyf(ctx, "#R:", 0, combo_color2.r, 1.0f, 0.01f,0.005f);
-                        combo_color2.g = nk_propertyf(ctx, "#G:", 0, combo_color2.g, 1.0f, 0.01f,0.005f);
-                        combo_color2.b = nk_propertyf(ctx, "#B:", 0, combo_color2.b, 1.0f, 0.01f,0.005f);
-                        combo_color2.a = nk_propertyf(ctx, "#A:", 0, combo_color2.a, 1.0f, 0.01f,0.005f);
+                        combo_color2.r = (nk_byte)nk_propertyi(ctx, "#R:", 0, combo_color2.r, 255, 1,1);
+                        combo_color2.g = (nk_byte)nk_propertyi(ctx, "#G:", 0, combo_color2.g, 255, 1,1);
+                        combo_color2.b = (nk_byte)nk_propertyi(ctx, "#B:", 0, combo_color2.b, 255, 1,1);
+                        combo_color2.a = (nk_byte)nk_propertyi(ctx, "#A:", 0, combo_color2.a, 255, 1,1);
                     } else {
-                        float hsva[4];
-                        nk_colorf_hsva_fv(hsva, combo_color2);
-                        hsva[0] = nk_propertyf(ctx, "#H:", 0, hsva[0], 1.0f, 0.01f,0.05f);
-                        hsva[1] = nk_propertyf(ctx, "#S:", 0, hsva[1], 1.0f, 0.01f,0.05f);
-                        hsva[2] = nk_propertyf(ctx, "#V:", 0, hsva[2], 1.0f, 0.01f,0.05f);
-                        hsva[3] = nk_propertyf(ctx, "#A:", 0, hsva[3], 1.0f, 0.01f,0.05f);
-                        combo_color2 = nk_hsva_colorfv(hsva);
+                        nk_byte tmp[4];
+                        nk_color_hsva_bv(tmp, combo_color2);
+                        tmp[0] = (nk_byte)nk_propertyi(ctx, "#H:", 0, tmp[0], 255, 1,1);
+                        tmp[1] = (nk_byte)nk_propertyi(ctx, "#S:", 0, tmp[1], 255, 1,1);
+                        tmp[2] = (nk_byte)nk_propertyi(ctx, "#V:", 0, tmp[2], 255, 1,1);
+                        tmp[3] = (nk_byte)nk_propertyi(ctx, "#A:", 0, tmp[3], 255, 1,1);
+                        combo_color2 = nk_hsva_bv(tmp);
                     }
                     nk_combo_end(ctx);
                 }
+
                 /* progressbar combobox */
                 sum = prog_a + prog_b + prog_c + prog_d;
                 sprintf(buffer, "%lu", sum);
@@ -491,8 +362,8 @@ overview(struct nk_context *ctx)
                     size_t i = 0;
                     static const float values[]={26.0f,13.0f,30.0f,15.0f,25.0f,10.0f,20.0f,40.0f, 12.0f, 8.0f, 22.0f, 28.0f, 5.0f};
                     nk_layout_row_dynamic(ctx, 150, 1);
-                    nk_chart_begin(ctx, NK_CHART_COLUMN, NK_LEN(values), 0, 50);
-                    for (i = 0; i < NK_LEN(values); ++i) {
+                    nk_chart_begin(ctx, NK_CHART_COLUMN, LEN(values), 0, 50);
+                    for (i = 0; i < LEN(values); ++i) {
                         nk_flags res = nk_chart_push(ctx, values[i]);
                         if (res & NK_CHART_CLICKED) {
                             chart_selection = values[i];
@@ -534,9 +405,7 @@ overview(struct nk_context *ctx)
                     if (nk_combo_begin_label(ctx, buffer, nk_vec2(350,400)))
                     {
                         int i = 0;
-                        const char *month[] = {"January", "February", "March",
-                            "April", "May", "June", "July", "August", "September",
-                            "October", "November", "December"};
+                        const char *month[] = {"January", "February", "March", "Apil", "May", "June", "July", "August", "September", "Ocotober", "November", "December"};
                         const char *week_days[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
                         const int month_days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
                         int year = sel_date.tm_year+1900;
@@ -552,7 +421,7 @@ overview(struct nk_context *ctx)
                         if (nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_LEFT)) {
                             if (sel_date.tm_mon == 0) {
                                 sel_date.tm_mon = 11;
-                                sel_date.tm_year = NK_MAX(0, sel_date.tm_year-1);
+                                sel_date.tm_year = MAX(0, sel_date.tm_year-1);
                             } else sel_date.tm_mon--;
                         }
                         nk_layout_row_push(ctx, 0.9f);
@@ -578,7 +447,7 @@ overview(struct nk_context *ctx)
 
                         /* weekdays  */
                         nk_layout_row_dynamic(ctx, 35, 7);
-                        for (i = 0; i < (int)NK_LEN(week_days); ++i)
+                        for (i = 0; i < (int)LEN(week_days); ++i)
                             nk_label(ctx, week_days[i], NK_TEXT_CENTERED);
 
                         /* days  */
@@ -601,12 +470,10 @@ overview(struct nk_context *ctx)
             {
                 static const float ratio[] = {120, 150};
                 static char field_buffer[64];
-                static char field_w_overwrite_buf[64];
                 static char text[9][64];
                 static int text_len[9];
                 static char box_buffer[512];
                 static int field_len;
-                static int field_ow_len;
                 static int box_len;
                 nk_flags active;
 
@@ -639,9 +506,6 @@ overview(struct nk_context *ctx)
                 nk_label(ctx, "Field:", NK_TEXT_LEFT);
                 nk_edit_string(ctx, NK_EDIT_FIELD, field_buffer, &field_len, 64, nk_filter_default);
 
-                nk_label(ctx, "Field 2:", NK_TEXT_LEFT);
-                nk_edit_string(ctx, NK_EDIT_SELECTABLE|NK_EDIT_CLIPBOARD, field_w_overwrite_buf, &field_ow_len, 64, nk_filter_default);
-
                 nk_label(ctx, "Box:", NK_TEXT_LEFT);
                 nk_layout_row_static(ctx, 180, 278, 1);
                 nk_edit_string(ctx, NK_EDIT_BOX, box_buffer, &box_len, 512, nk_filter_default);
@@ -649,7 +513,7 @@ overview(struct nk_context *ctx)
                 nk_layout_row(ctx, NK_STATIC, 25, 2, ratio);
                 active = nk_edit_string(ctx, NK_EDIT_FIELD|NK_EDIT_SIG_ENTER, text[7], &text_len[7], 64,  nk_filter_ascii);
                 if (nk_button_label(ctx, "Submit") ||
-                    (active & NK_EDIT_COMMITTED))
+                    (active & NK_EDIT_COMMITED))
                 {
                     text[7][text_len[7]] = '\n';
                     text_len[7]++;
@@ -659,18 +523,6 @@ overview(struct nk_context *ctx)
                 }
                 nk_tree_pop(ctx);
             }
-
-            if (nk_tree_push(ctx, NK_TREE_NODE, "Horizontal Rule", NK_MINIMIZED))
-            {
-                nk_layout_row_dynamic(ctx, 12, 1);
-                nk_label(ctx, "Use this to subdivide spaces visually", NK_TEXT_LEFT);
-                nk_layout_row_dynamic(ctx, 4, 1);
-                nk_rule_horizontal(ctx, nk_white, nk_true);
-                nk_layout_row_dynamic(ctx, 75, 1);
-                nk_label_wrap(ctx, "Best used in 'Card'-like layouts, with a bigger title font on top. Takes on the size of the previous layout definition. Rounding optional.");
-                nk_tree_pop(ctx);
-            }
-
             nk_tree_pop(ctx);
         }
 
@@ -689,19 +541,17 @@ overview(struct nk_context *ctx)
             float id = 0;
             static int col_index = -1;
             static int line_index = -1;
-            static nk_bool show_markers = nk_true;
             float step = (2*3.141592654f) / 32;
 
             int i;
             int index = -1;
+            struct nk_rect bounds;
 
             /* line chart */
             id = 0;
             index = -1;
-            nk_layout_row_dynamic(ctx, 15, 1);
-            nk_checkbox_label(ctx, "Show markers", &show_markers);
             nk_layout_row_dynamic(ctx, 100, 1);
-            ctx->style.chart.show_markers = show_markers;
+            bounds = nk_widget_bounds(ctx);
             if (nk_chart_begin(ctx, NK_CHART_LINES, 32, -1.0f, 1.0f)) {
                 for (i = 0; i < 32; ++i) {
                     nk_flags res = nk_chart_push(ctx, (float)cos(id));
@@ -723,6 +573,7 @@ overview(struct nk_context *ctx)
 
             /* column chart */
             nk_layout_row_dynamic(ctx, 100, 1);
+            bounds = nk_widget_bounds(ctx);
             if (nk_chart_begin(ctx, NK_CHART_COLUMN, 32, 0.0f, 1.0f)) {
                 for (i = 0; i < 32; ++i) {
                     nk_flags res = nk_chart_push(ctx, (float)fabs(sin(id)));
@@ -743,6 +594,7 @@ overview(struct nk_context *ctx)
 
             /* mixed chart */
             nk_layout_row_dynamic(ctx, 100, 1);
+            bounds = nk_widget_bounds(ctx);
             if (nk_chart_begin(ctx, NK_CHART_COLUMN, 32, 0.0f, 1.0f)) {
                 nk_chart_add_slot(ctx, NK_CHART_LINES, 32, -1.0f, 1.0f);
                 nk_chart_add_slot(ctx, NK_CHART_LINES, 32, -1.0f, 1.0f);
@@ -757,6 +609,7 @@ overview(struct nk_context *ctx)
 
             /* mixed colored chart */
             nk_layout_row_dynamic(ctx, 100, 1);
+            bounds = nk_widget_bounds(ctx);
             if (nk_chart_begin_colored(ctx, NK_CHART_LINES, nk_rgb(255,0,0), nk_rgb(150,0,0), 32, 0.0f, 1.0f)) {
                 nk_chart_add_slot_colored(ctx, NK_CHART_LINES, nk_rgb(0,0,255), nk_rgb(0,0,150),32, -1.0f, 1.0f);
                 nk_chart_add_slot_colored(ctx, NK_CHART_LINES, nk_rgb(0,255,0), nk_rgb(0,150,0), 32, -1.0f, 1.0f);
@@ -774,17 +627,13 @@ overview(struct nk_context *ctx)
         if (nk_tree_push(ctx, NK_TREE_TAB, "Popup", NK_MINIMIZED))
         {
             static struct nk_color color = {255,0,0, 255};
-            static nk_bool select[4];
-            static nk_bool popup_active;
+            static int select[4];
+            static int popup_active;
             const struct nk_input *in = &ctx->input;
             struct nk_rect bounds;
 
-            /* seconds */
-            static float delay_timer = 0.0;
-            static nk_bool clicked = nk_false;
-
             /* menu contextual */
-            nk_layout_row_static(ctx, 30, 160, 1);
+            nk_layout_row_static(ctx, 30, 150, 1);
             bounds = nk_widget_bounds(ctx);
             nk_label(ctx, "Right click me for menu", NK_TEXT_LEFT);
 
@@ -807,7 +656,7 @@ overview(struct nk_context *ctx)
 
             /* color contextual */
             nk_layout_row_begin(ctx, NK_STATIC, 30, 2);
-            nk_layout_row_push(ctx, 120);
+            nk_layout_row_push(ctx, 100);
             nk_label(ctx, "Right Click here:", NK_TEXT_LEFT);
             nk_layout_row_push(ctx, 50);
             bounds = nk_widget_bounds(ctx);
@@ -825,7 +674,7 @@ overview(struct nk_context *ctx)
 
             /* popup */
             nk_layout_row_begin(ctx, NK_STATIC, 30, 2);
-            nk_layout_row_push(ctx, 120);
+            nk_layout_row_push(ctx, 100);
             nk_label(ctx, "Popup:", NK_TEXT_LEFT);
             nk_layout_row_push(ctx, 50);
             if (nk_button_label(ctx, "Popup"))
@@ -838,7 +687,7 @@ overview(struct nk_context *ctx)
                 if (nk_popup_begin(ctx, NK_POPUP_STATIC, "Error", 0, s))
                 {
                     nk_layout_row_dynamic(ctx, 25, 1);
-                    nk_label(ctx, "A terrible error as occurred", NK_TEXT_LEFT);
+                    nk_label(ctx, "A terrible error as occured", NK_TEXT_LEFT);
                     nk_layout_row_dynamic(ctx, 25, 2);
                     if (nk_button_label(ctx, "OK")) {
                         popup_active = 0;
@@ -852,105 +701,12 @@ overview(struct nk_context *ctx)
                 } else popup_active = nk_false;
             }
 
-            /* tooltips */
-            nk_layout_row_static(ctx, 30, 400, 1);
+            /* tooltip */
+            nk_layout_row_static(ctx, 30, 150, 1);
             bounds = nk_widget_bounds(ctx);
-            nk_label(ctx, "Hover for default tooltip", NK_TEXT_LEFT);
-            if (nk_input_is_mouse_hovering_rect(in, bounds)) {
-                nk_tooltip(ctx, "This is a default tooltip");
-            }
-
-            bounds = nk_widget_bounds(ctx);
-            nk_label(ctx, "Hover motionless for a default delayed tooltip", NK_TEXT_LEFT);
-            nk_do_tooltip_delay(ctx, "This is a delayed tooltip", bounds, &delay_timer);
-
-            bounds = nk_widget_bounds(ctx);
-            nk_label(ctx, "Hover motionless longer a custom delayed tooltip", NK_TEXT_LEFT);
-            if (nk_input_is_mouse_hovering_still_delay_rect(ctx, bounds, &delay_timer, 1.5)) {
-                nk_tooltip(ctx, "This is a custom delayed tooltip");
-            }
-
-            bounds = nk_widget_bounds(ctx);
-            if (nk_button_label(ctx, "Delayed tooltip with click sensitivity")) {
-                clicked = nk_true;
-            }
-            nk_do_tooltip_delay_clicked(ctx, "disappears when clicked, timer starts when you move again", bounds, &delay_timer, &clicked);
-
-
-            bounds = nk_widget_bounds(ctx);
-            nk_label(ctx, "Hover for Gnome-like tooltip", NK_TEXT_LEFT);
-            if (nk_input_is_mouse_hovering_rect(in, bounds)) {
-                struct nk_vec2 offset = { 0, -15 };
-                nk_tooltip_offset(ctx, "Gnome bottom centers plus a -y offset", NK_BOTTOM_CENTER, offset);
-            }
-            bounds = nk_widget_bounds(ctx);
-            nk_label(ctx, "Hover for a bottom left tooltip", NK_TEXT_LEFT);
-            if (nk_input_is_mouse_hovering_rect(in, bounds)) {
-                struct nk_vec2 offset = { 0, 0 };
-                nk_tooltip_offset(ctx, "Bottom left positioning", NK_BOTTOM_LEFT, offset);
-            }
-            bounds = nk_widget_bounds(ctx);
-            nk_label(ctx, "Hover for MAGIC!", NK_TEXT_LEFT);
-            if (nk_input_is_mouse_hovering_rect(in, bounds)) {
-                static double accum_time_seconds = 0.0;
-                const double speed = 3.0, radius = 50.0;
-                struct nk_vec2 offset;
-                offset.x = radius * cos(accum_time_seconds * speed);
-                offset.y = radius * sin(accum_time_seconds * speed);
-                nk_tooltip_offset(ctx, "WOW!", NK_MIDDLE_CENTER, offset);
-                accum_time_seconds += (double)(ctx->delta_time_seconds);
-            }
-
-            /* editor for custom tooltip */
-            {
-                static char text_buf[64] = {0};
-                static int text_len = 0;
-                static int text_initialized = 0;
-                static struct nk_vec2 offset = {0};
-                static const char* tooltip_positions[] =
-                {
-                    "TOP_LEFT",
-                    "TOP_CENTER",
-                    "TOP_RIGHT",
-
-                    "MIDDLE_LEFT",
-                    "MIDDLE_CENTER",
-                    "MIDDLE_RIGHT",
-
-                    "BOTTOM_LEFT",
-                    "BOTTOM_CENTER",
-                    "BOTTOM_RIGHT"
-                };
-                int cur_pos = NK_TOP_LEFT;
-
-                if (!text_initialized) {
-                    const char text_default[] = "you can customize this!";
-                    NK_ASSERT(sizeof(text_default) < sizeof(text_buf));
-                    memcpy(text_buf, text_default, sizeof(text_default));
-                    text_len = sizeof(text_default) - 1;
-                    text_initialized = 1;
-                }
-                bounds = nk_widget_bounds(ctx);
-                nk_label(ctx, "Hover for custom tooltip (you can customize it below)", NK_TEXT_LEFT);
-                if (nk_input_is_mouse_hovering_rect(in, bounds)) {
-                    nk_tooltip_offset(ctx, text_buf, (enum nk_tooltip_pos)cur_pos, offset);
-                }
-                nk_layout_row_dynamic(ctx, 1, 1);
-                nk_rule_horizontal(ctx, nk_white, nk_true);
-                nk_layout_row_dynamic(ctx, 30, 2);
-                nk_label(ctx, "custom tooltip text:", NK_TEXT_LEFT);
-                nk_edit_string(ctx, NK_EDIT_FIELD, text_buf, &text_len, sizeof(text_buf), nk_filter_default);
-                text_buf[text_len] = '\0';  /* TODO: why nk_edit_string is NOT setting this on its own? */
-                nk_layout_row_dynamic(ctx, 30, 1);
-                cur_pos = nk_combo(ctx, tooltip_positions, NK_LEN(tooltip_positions), cur_pos, 25, nk_vec2(200, 200));
-
-
-                nk_layout_row_dynamic(ctx, 30, 2);
-                nk_label(ctx, "custom tooltip offset", NK_TEXT_LEFT);
-                nk_property_float(ctx, "x", -100.0f, &offset.x, 100.0f, 5.0f, 0.5f);
-                nk_label(ctx, "custom tooltip offset", NK_TEXT_LEFT);
-                nk_property_float(ctx, "y", -100.0f, &offset.y, 100.0f, 5.0f, 0.5f);
-            }
+            nk_label(ctx, "Hover me for tooltip", NK_TEXT_LEFT);
+            if (nk_input_is_mouse_hovering_rect(in, bounds))
+                nk_tooltip(ctx, "This is a tooltip");
 
             nk_tree_pop(ctx);
         }
@@ -1041,9 +797,9 @@ overview(struct nk_context *ctx)
 
             if (nk_tree_push(ctx, NK_TREE_NODE, "Group", NK_MINIMIZED))
             {
-                static nk_bool group_titlebar = nk_false;
-                static nk_bool group_border = nk_true;
-                static nk_bool group_no_scrollbar = nk_false;
+                static int group_titlebar = nk_false;
+                static int group_border = nk_true;
+                static int group_no_scrollbar = nk_false;
                 static int group_width = 320;
                 static int group_height = 200;
 
@@ -1069,7 +825,7 @@ overview(struct nk_context *ctx)
                 nk_layout_row_static(ctx, (float)group_height, group_width, 2);
                 if (nk_group_begin(ctx, "Group", group_flags)) {
                     int i = 0;
-                    static nk_bool selected[16];
+                    static int selected[16];
                     nk_layout_row_static(ctx, 18, 100, 1);
                     for (i = 0; i < 16; ++i)
                         nk_selectable_label(ctx, (selected[i]) ? "Selected": "Unselected", NK_TEXT_CENTERED, &selected[i]);
@@ -1077,42 +833,12 @@ overview(struct nk_context *ctx)
                 }
                 nk_tree_pop(ctx);
             }
-            if (nk_tree_push(ctx, NK_TREE_NODE, "Tree", NK_MINIMIZED))
-            {
-                static nk_bool root_selected = 0;
-                nk_bool sel = root_selected;
-                if (nk_tree_element_push(ctx, NK_TREE_NODE, "Root", NK_MINIMIZED, &sel)) {
-                    static nk_bool selected[8];
-                    int i = 0;
-                    nk_bool node_select = selected[0];
-                    if (sel != root_selected) {
-                        root_selected = sel;
-                        for (i = 0; i < 8; ++i)
-                            selected[i] = sel;
-                    }
-                    if (nk_tree_element_push(ctx, NK_TREE_NODE, "Node", NK_MINIMIZED, &node_select)) {
-                        int j = 0;
-                        static nk_bool sel_nodes[4];
-                        if (node_select != selected[0]) {
-                            selected[0] = node_select;
-                            for (i = 0; i < 4; ++i)
-                                sel_nodes[i] = node_select;
-                        }
-                        nk_layout_row_static(ctx, 18, 100, 1);
-                        for (j = 0; j < 4; ++j)
-                            nk_selectable_symbol_label(ctx, NK_SYMBOL_CIRCLE_SOLID, (sel_nodes[j]) ? "Selected": "Unselected", NK_TEXT_RIGHT, &sel_nodes[j]);
-                        nk_tree_element_pop(ctx);
-                    }
-                    nk_layout_row_static(ctx, 18, 100, 1);
-                    for (i = 1; i < 8; ++i)
-                        nk_selectable_symbol_label(ctx, NK_SYMBOL_CIRCLE_SOLID, (selected[i]) ? "Selected": "Unselected", NK_TEXT_RIGHT, &selected[i]);
-                    nk_tree_element_pop(ctx);
-                }
-                nk_tree_pop(ctx);
-            }
+
             if (nk_tree_push(ctx, NK_TREE_NODE, "Notebook", NK_MINIMIZED))
             {
                 static int current_tab = 0;
+                struct nk_vec2 item_padding;
+                struct nk_rect bounds;
                 float step = (2*3.141592654f) / 32;
                 enum chart_type {CHART_LINE, CHART_HISTO, CHART_MIXED};
                 const char *names[] = {"Lines", "Columns", "Mixed"};
@@ -1145,9 +871,9 @@ overview(struct nk_context *ctx)
                 {
                     nk_style_pop_vec2(ctx);
                     switch (current_tab) {
-                    default: break;
                     case CHART_LINE:
                         nk_layout_row_dynamic(ctx, 100, 1);
+                        bounds = nk_widget_bounds(ctx);
                         if (nk_chart_begin_colored(ctx, NK_CHART_LINES, nk_rgb(255,0,0), nk_rgb(150,0,0), 32, 0.0f, 1.0f)) {
                             nk_chart_add_slot_colored(ctx, NK_CHART_LINES, nk_rgb(0,0,255), nk_rgb(0,0,150),32, -1.0f, 1.0f);
                             for (i = 0, id = 0; i < 32; ++i) {
@@ -1160,6 +886,7 @@ overview(struct nk_context *ctx)
                         break;
                     case CHART_HISTO:
                         nk_layout_row_dynamic(ctx, 100, 1);
+                        bounds = nk_widget_bounds(ctx);
                         if (nk_chart_begin_colored(ctx, NK_CHART_COLUMN, nk_rgb(255,0,0), nk_rgb(150,0,0), 32, 0.0f, 1.0f)) {
                             for (i = 0, id = 0; i < 32; ++i) {
                                 nk_chart_push_slot(ctx, (float)fabs(sin(id)), 0);
@@ -1170,6 +897,7 @@ overview(struct nk_context *ctx)
                         break;
                     case CHART_MIXED:
                         nk_layout_row_dynamic(ctx, 100, 1);
+                        bounds = nk_widget_bounds(ctx);
                         if (nk_chart_begin_colored(ctx, NK_CHART_LINES, nk_rgb(255,0,0), nk_rgb(150,0,0), 32, 0.0f, 1.0f)) {
                             nk_chart_add_slot_colored(ctx, NK_CHART_LINES, nk_rgb(0,0,255), nk_rgb(0,0,150),32, -1.0f, 1.0f);
                             nk_chart_add_slot_colored(ctx, NK_CHART_COLUMN, nk_rgb(0,255,0), nk_rgb(0,150,0), 32, 0.0f, 1.0f);
@@ -1220,7 +948,7 @@ overview(struct nk_context *ctx)
                 nk_layout_space_begin(ctx, NK_STATIC, 500, 64);
                 nk_layout_space_push(ctx, nk_rect(0,0,150,500));
                 if (nk_group_begin(ctx, "Group_left", NK_WINDOW_BORDER)) {
-                    static nk_bool selected[32];
+                    static int selected[32];
                     nk_layout_row_static(ctx, 18, 100, 1);
                     for (i = 0; i < 32; ++i)
                         nk_selectable_label(ctx, (selected[i]) ? "Selected": "Unselected", NK_TEXT_CENTERED, &selected[i]);
@@ -1253,7 +981,7 @@ overview(struct nk_context *ctx)
 
                 nk_layout_space_push(ctx, nk_rect(320,0,150,150));
                 if (nk_group_begin(ctx, "Group_right_top", NK_WINDOW_BORDER)) {
-                    static nk_bool selected[4];
+                    static int selected[4];
                     nk_layout_row_static(ctx, 18, 100, 1);
                     for (i = 0; i < 4; ++i)
                         nk_selectable_label(ctx, (selected[i]) ? "Selected": "Unselected", NK_TEXT_CENTERED, &selected[i]);
@@ -1262,7 +990,7 @@ overview(struct nk_context *ctx)
 
                 nk_layout_space_push(ctx, nk_rect(320,160,150,150));
                 if (nk_group_begin(ctx, "Group_right_center", NK_WINDOW_BORDER)) {
-                    static nk_bool selected[4];
+                    static int selected[4];
                     nk_layout_row_static(ctx, 18, 100, 1);
                     for (i = 0; i < 4; ++i)
                         nk_selectable_label(ctx, (selected[i]) ? "Selected": "Unselected", NK_TEXT_CENTERED, &selected[i]);
@@ -1271,7 +999,7 @@ overview(struct nk_context *ctx)
 
                 nk_layout_space_push(ctx, nk_rect(320,320,150,150));
                 if (nk_group_begin(ctx, "Group_right_bottom", NK_WINDOW_BORDER)) {
-                    static nk_bool selected[4];
+                    static int selected[4];
                     nk_layout_row_static(ctx, 18, 100, 1);
                     for (i = 0; i < 4; ++i)
                         nk_selectable_label(ctx, (selected[i]) ? "Selected": "Unselected", NK_TEXT_CENTERED, &selected[i]);
@@ -1460,44 +1188,8 @@ overview(struct nk_context *ctx)
             }
             nk_tree_pop(ctx);
         }
-
-        /* Input */
-        if (nk_tree_push(ctx, NK_TREE_TAB, "Input", NK_MINIMIZED))
-        {
-            const struct nk_input *in = &ctx->input;
-            static const char *button_names[NK_BUTTON_MAX] = {
-                "Left", "Middle", "Right", "Double Click", "X1", "X2"
-            };
-            int i;
-
-            /* Mouse Buttons*/
-            nk_layout_row_dynamic(ctx, 30, 1);
-            nk_label(ctx, "Mouse Buttons", NK_TEXT_LEFT);
-            nk_layout_row_dynamic(ctx, 20, 2);
-            for (i = 0; i < NK_BUTTON_MAX; i++) {
-                nk_label(ctx, button_names[i], NK_TEXT_LEFT);
-                if (nk_input_is_mouse_pressed(in, (enum nk_buttons)i))
-                    nk_label(ctx, "Pressed", NK_TEXT_LEFT);
-                else if (nk_input_is_mouse_down(in, (enum nk_buttons)i))
-                    nk_label(ctx, "Down", NK_TEXT_LEFT);
-                else if (nk_input_is_mouse_released(in, (enum nk_buttons)i))
-                    nk_label(ctx, "Released", NK_TEXT_LEFT);
-                else
-                    nk_label(ctx, "Up", NK_TEXT_LEFT);
-            }
-
-            /* Mouse Wheel */
-            nk_layout_row_dynamic(ctx, 30, 1);
-            nk_label(ctx, "Mouse Wheel", NK_TEXT_LEFT);
-            nk_layout_row_dynamic(ctx, 20, 2);
-            nk_labelf(ctx, NK_TEXT_LEFT, "X: %.2f", in->mouse.scroll_delta.x);
-            nk_labelf(ctx, NK_TEXT_LEFT, "Y: %.2f", in->mouse.scroll_delta.y);
-            nk_tree_pop(ctx);
-        }
-
-        if (disable_widgets)
-     		nk_widget_disable_end(ctx);
     }
     nk_end(ctx);
     return !nk_window_is_closed(ctx, "Overview");
 }
+

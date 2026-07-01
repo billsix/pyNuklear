@@ -450,7 +450,11 @@ class Transpiler:
             if len(rest) >= 2:
                 align, fmt = self.expr(rest[0]), self.expr(rest[1])
                 fa = [self.expr(a) for a in rest[2:]]
-                if fa:
+                # Only apply Python `%` when the conversion-specifier count matches
+                # the arg count -- C printf ignores surplus args (some demos pass a
+                # value with a spec-less format), and a mismatch would raise.
+                nspec = len(re.findall(r"%[-+ #0-9.*]*[diouxXeEfFgGcs]", fmt))
+                if fa and nspec == len(fa):
                     return "nuklear.labelf(%s, %s %% (%s,))" % (align, fmt, ", ".join(fa))
                 return "nuklear.labelf(%s, %s)" % (align, fmt)
             raise Unsupported("labelf arity")
@@ -936,8 +940,14 @@ def main():
     src_abs = os.path.abspath(args.source)
     wrapper = "".join("#define %s\n" % d for d in defs)
     wrapper += ("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n"
-                "#include <math.h>\n#include <stdarg.h>\n#include <limits.h>\n")
+                "#include <math.h>\n#include <stdarg.h>\n#include <limits.h>\n"
+                "#include <time.h>\n#include <assert.h>\n")
     wrapper += '#include "%s"\n' % os.path.join(nkdir, "nuklear.h")
+    # LEN/MIN/MAX are defined in the Nuklear demos' own main.c (which #includes
+    # these files); reproduce them so their uses parse.
+    wrapper += ("#define LEN(a) (sizeof(a)/sizeof((a)[0]))\n"
+                "#define MIN(a,b) ((a) < (b) ? (a) : (b))\n"
+                "#define MAX(a,b) ((a) > (b) ? (a) : (b))\n")
     wrapper += '#include "%s"\n' % src_abs
     cargs = ["-I", nkdir]
     # libclang via cindex doesn't auto-add clang's builtin header dir (stddef.h,
