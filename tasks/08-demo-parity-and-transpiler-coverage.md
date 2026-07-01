@@ -130,12 +130,63 @@ Note on "hover doesn't work": in the real `make demo` path `PYGLFW_LIBRARY=
 extension, so mouse motion/hover is fed normally (the same input path that opens
 combos on click). The empty-dropdown fix was the substantive issue.
 
-## Remaining follow-up
-- node_editor: file-level `static struct nodeEditor` graph state (opens, logic skipped).
-- style: `switch` → if/elif (opens; it's a style-setter anyway).
-- overview: the color-picker HSV branch (`nk_color_hsva_bv`/`nk_hsva_bv` unbound +
-  a local `nk_byte tmp[4]`), the chart `for`-loop, and the `time`/`localtime`
-  clock combo remain skipped.
+### Current per-demo status (2026-07-01, after the array/struct pass)
+
+| demo        | transliterated | runs? | what's live vs skipped |
+|-------------|----------------|-------|------------------------|
+| calculator  | **100%** | YES, computes | full |
+| overview    | **89%** (88/783 stmts skipped) | YES, most sections functional | see the gap breakdown below |
+| node_editor | **34%** | opens | graph logic skipped (file-level `static struct nodeEditor`, pointer/`canvas` locals) |
+| set_style   | **4%**  | opens | it's a style-*setter*; 112 stmts read a `const struct nk_color *table` param the transpiler can't model — low value |
+
+### Overview: what STILL doesn't work and why (the 88 skipped statements)
+
+Bill flagged "still a lot of demos [sections] not working in overview." Categorized,
+with the reason each is hard and whether the **task-09 4.x upgrade** would help:
+
+1. **Clock / calendar combos — `struct tm` (~19 stmts).** `static struct tm
+   sel_time`/`sel_date` + `localtime`/`time`/`memcpy`. `struct tm` is a libc
+   record, not a Nuklear value type, so it isn't in `STRUCT_TYPE_MAP`; the two
+   date/time combos open but their bodies are skipped. *4.x won't help* (structural).
+2. **Multi-field text editor — 2D char array (~8 stmts).** `static char
+   text[9][64]` + `text_len[9]`. We model 1D scalar/string arrays and char[]→str,
+   but not a 2D char array (a list of per-row edit buffers). *4.x won't help.*
+3. **Complex `for`-loops (5).** Chart-push loops (`for (id=0, i=0; i<32; ++i)` —
+   multi-init/comma), the calendar day-grid, the week-day header loop. The
+   transpiler does simple counting `for` only. *4.x won't help.*
+4. **The mouse-input / hover-tooltip widget** — RELEVANT TO Bill's earlier "hover
+   doesn't work." `const struct nk_input *in = &ctx->input` is a pointer-local
+   (skipped), and `nk_input_is_mouse_hovering_rect(&ctx->input, bounds)` is
+   **unbound** (it takes a pointer-to-`nk_input`, which `gen_bindings.py` skips).
+   So the demo's tooltip-on-hover section is skipped — that's why hovering shows
+   no tooltip. (`nk_tooltip` and `nk_widget_is_hovered` ARE bound; `nk_tooltipf`
+   is variadic → `va_list`, correctly skipped.) *Fixable by hand-binding the
+   input-pointer predicates, independent of 4.x.*
+5. **Local structs (7).** `struct nk_rect bounds;` local decls — no box analysis
+   for local structs (only `static struct nk_color` is modelled). *4.x won't help.*
+6. **Unbound functions still hit (distinct):** `nk_color_hsva_bv`/`nk_hsva_bv`
+   (byte-array out-params → the color combo's HSV branch), `nk_input_is_mouse_
+   hovering_rect` (input pointer, see #4), `nk_style_push_float`/`nk_style_push_vec`
+   (nested-field address; `push_vec` isn't even in the 1.32.0 header). *Some
+   auto-bind under 4.x; the byte-array/pointer ones need curated bindings.*
+7. **`ctx->style.*` field writes (3)** — pyNuklear exposes no general style-field
+   API. **`switch` (1)**, inline `enum {…}` decls (4), and `fprintf`/`memcpy`/`time`
+   libc calls round out the rest. *Structural.*
+
+**Net:** the widget-heavy sections (Widgets, Combo, Selectable, Chart headers,
+Property, Slider, Progress, Layout groups) are live; the skipped remainder is the
+clock/calendar, the 2D text editor, the chart data-push loops, the hover-tooltip,
+and style-field pokes — a mix of transpiler limits (structs/2D-arrays/complex-for)
+and a handful of unbound pointer/byte-buffer functions.
+
+### Remaining follow-up (prioritized)
+- **Hover-tooltip**: hand-bind `nk_input_is_mouse_hovering_rect` (+ model
+  `in = &ctx->input`) so the tooltip widget lights up — directly answers Bill's
+  hover report. Low-ish effort, high visibility.
+- **`for`-loop generality**: multi-init / comma-operator / body-with-chart-state.
+- **struct-`tm` + 2D char arrays**: the clock/calendar and multi-field text editor.
+- node_editor: file-level `static struct nodeEditor` graph state + pointer locals.
+- style: it's a style-setter (`switch` + `table`-param); low value, likely leave.
 
 ## Goal (Bill's asks, 2026-06-30)
 

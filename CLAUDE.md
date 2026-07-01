@@ -115,15 +115,29 @@ arrays/structs the transpiler was skipping):
   normalization (strip `%lu`/`%zu` length modifiers, `%i`/`%u`→`%d`).
 - **Gotcha:** for `int a[5]` the array-size literal `5` is itself a child
   expression of the decl — the initializer is a *separate* INIT_LIST/STRING child
-  (`_array_init_node`), so don't take "the last child expression" as the init. The hand-port
-`src/pynuklear/demo/overview.py` is still there but the **generated** demos live
-under `src/pynuklear/demo/generated/` (gitignored; `make gen-demos` /
+  (`_array_init_node`), so don't take "the last child expression" as the init.
+
+The hand-port `src/pynuklear/demo/overview.py` is still there but the **generated**
+demos live under `src/pynuklear/demo/generated/` (gitignored; `make gen-demos` /
 `tools/gen_all_demos.sh` regenerate from the vendored `tools/gen_demo_samples/*.c`).
 Run any with `python -m pynuklear.demo.run <name>` (host loop in
-`src/pynuklear/demo/run.py`) or `make demo DEMO=<name>`. As of 2026-06-30 the
-**overview** demo runs end-to-end from generated code; calculator/node_editor/
-style generate but need more (box-analysis / global-struct state / switch — see
-tasks/08).
+`src/pynuklear/demo/run.py`) or `make demo DEMO=<name>`.
+
+**Current demo status (2026-07-01):** calculator **100%** (computes); overview
+**89%** (runs, most sections functional); node_editor **34%** and set_style **4%**
+(open but their core logic is skipped). **What still doesn't work in overview**
+(the ~88 skipped statements, all documented in `tasks/08`): the **clock/calendar
+combos** (`struct tm` — a libc record, not modelled), the **2D-char-array text
+editor** (`char text[9][64]`), **complex `for`-loops** (multi-init/comma, the
+chart-data-push and calendar-grid loops), **local structs** (`struct nk_rect
+bounds`), `ctx->style.*` field writes, `switch`, and a few **unbound functions**.
+Notably the **hover-tooltip widget is skipped** because
+`nk_input_is_mouse_hovering_rect` takes a pointer-to-`nk_input` that
+`gen_bindings.py` doesn't auto-bind (and `in = &ctx->input` is a pointer-local) —
+this is *the* reason "hover doesn't show a tooltip"; hand-binding that predicate is
+the top follow-up. Most of the rest are transpiler limits (structs / 2D arrays /
+complex-for) independent of the header version, so task 09 (4.x) only lights up the
+auto-bindable widgets, not these.
 
 **Two API facts that the generated demos rely on (and that any future binding
 approach should keep):**
