@@ -713,8 +713,12 @@ NuklearContext.propertyf = _propertyf
 def _edit_string(self, flags, memory, length, maxV, filterF):
     # returns (event_flags, new_text).  `memory` is the current text (str);
     # `length`/`maxV` bound the buffer; `filterF` is one of the filter_* ids.
+    # `flags` may be an int, an EditTypes/EditFlags member, or a nested enum --
+    # coerce to the underlying int either way.
+    while hasattr(flags, "value"):
+        flags = flags.value
     text = memory.decode() if isinstance(memory, (bytes, bytearray)) else str(memory)
-    return _nk.nk_edit_string(self.ctx, flags.value.value, text, maxV, filterF)
+    return _nk.nk_edit_string(self.ctx, int(flags), text, maxV, filterF)
 NuklearContext.edit_string = _edit_string
 
 

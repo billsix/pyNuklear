@@ -19,18 +19,22 @@ Python.  A coverage report is printed to stderr.
 Usage:  python tools/gen_demo.py <example.c> <function_name> [-o out.py]
 """
 import argparse
+import builtins
 import keyword
 import os
 import re
 import sys
 
+_RESERVED = set(dir(builtins))
+
 
 def pyname(name):
-    """Avoid colliding with Python keywords (a C var named `in`, `is`, ...)."""
-    return name + "_" if keyword.iskeyword(name) else name
+    """Avoid colliding with Python keywords (a C var `in`) or builtins the
+    transpiler emits as calls (a C var `len` would shadow `len()`)."""
+    return name + "_" if (keyword.iskeyword(name) or name in _RESERVED) else name
 
 import clang.cindex as ci
-from clang.cindex import CursorKind, TypeKind
+from clang.cindex import CursorKind, StorageClass, TypeKind
 
 # ---- C nk_* name -> Python mapping -----------------------------------------
 # Most calls map nk_foo(ctx, args...) -> nuklear.foo(args...) (ctx dropped).
@@ -39,9 +43,18 @@ STRUCT_CTORS = {
     "nk_rect": "nk.Rect", "nk_recti": "nk.Recti", "nk_vec2": "nk.Vec2",
     "nk_vec2i": "nk.Vec2i", "nk_rgb": "nk.Color", "nk_rgba": "nk.Color",
 }
+# <limits.h>/<float.h> macros expand to an INTEGER_LITERAL whose *source text* is
+# still the macro name -- map the common ones to their value.
+C_LIMITS = {
+    "INT_MAX": "2147483647", "INT_MIN": "(-2147483648)", "UINT_MAX": "4294967295",
+    "SHRT_MAX": "32767", "SHRT_MIN": "(-32768)", "USHRT_MAX": "65535",
+    "CHAR_MAX": "127", "CHAR_MIN": "(-128)", "UCHAR_MAX": "255",
+    "LONG_MAX": "9223372036854775807",
+}
 # C library calls we can render directly.
 LIBC = {"fabs": "abs", "abs": "abs", "sqrt": "math.sqrt", "sin": "math.sin",
-        "cos": "math.cos", "pow": "pow", "strlen": "len"}
+        "cos": "math.cos", "pow": "pow", "strlen": "len",
+        "atof": "float", "atoi": "int"}
 
 # Out-parameter widgets: in C they return a "changed" flag and write the new value
 # through a pointer arg; pyNuklear's wrappers return a tuple (or just the value)
@@ -77,6 +90,24 @@ class Transpiler:
         # later statement that *reads* one of these is flagged too, so the demo
         # degrades gracefully (skips that widget) instead of NameError-crashing.
         self.undefined = set()
+        # `static` locals must persist across frames (Python re-runs the demo
+        # function every frame). We stash them in the function's __dict__ (`_st`)
+        # and box scalars as 1-element lists so pointers (`double *current=&a`)
+        # can alias them. self.statics: name -> 'scalar' | 'array' | 'pointer'.
+        self.statics = {}
+        self.static_decls = {}
+        self.static_live = set()
+        self.func_name = None
+        # char-array locals rendered as Python strings (display buffers).
+        self.char_buffers = set()
+        # nk_* functions actually bound in the extension (calls to unbound ones,
+        # e.g. checkbox_flags_label/knob, are flagged so the demo skips them).
+        self.bound = set()
+        # source offsets of clang parse errors (e.g. a symbol used by a newer
+        # upstream example but absent from the vendored nuklear.h). Statements
+        # overlapping an error are flagged -- clang's recovery mangles them
+        # (drops args, etc.), so they can't be trusted.
+        self.error_offsets = []
 
     # -- source helpers --
     def text(self, node):
@@ -188,21 +219,45 @@ class Transpiler:
                 return self._atom(self.text(node).strip())
             raise Unsupported("unexposed")
         if k == CursorKind.INTEGER_LITERAL:
-            return self.text(node) or "0"
+            txt = self.text(node).strip()
+            if not txt:
+                return "0"
+            if txt in C_LIMITS:
+                return C_LIMITS[txt]
+            m = re.match(r"^(0[xX][0-9a-fA-F]+|\d+)[uUlL]*$", txt)
+            if m:  # strip C integer suffixes (1000L, 0xFFu, ...)
+                return m.group(1)
+            raise Unsupported("int literal %r" % txt)
         if k == CursorKind.FLOATING_LITERAL:
             return (self.text(node) or "0.0").rstrip("fF")
         if k == CursorKind.STRING_LITERAL:
             return self.text(node)
         if k == CursorKind.CHARACTER_LITERAL:
-            return self.text(node)
+            # C chars are ints; represent as ord('x') so arithmetic/comparison
+            # (`c - '0'`, `prev == '+'`) works.
+            return "ord(%s)" % self.text(node)
         if k == CursorKind.DECL_REF_EXPR:
             nm = node.spelling
+            ref = node.referenced
             if nm.startswith("NK_"):
-                return self.const(nm)
+                sym = self.consts.get(nm)
+                if sym:
+                    return sym
+                # a valid enum constant not in the symbolic map -> its int value;
+                # an UNRESOLVED NK_* (a newer upstream symbol absent from the
+                # vendored nuklear.h) must be flagged, never emitted bare/empty.
+                if ref is not None and ref.kind == CursorKind.ENUM_CONSTANT_DECL:
+                    return str(ref.enum_value)
+                raise Unsupported("unresolved %s" % nm)
             if nm in ("nk_true", "true"):
                 return "1"
             if nm in ("nk_false", "false"):
                 return "0"
+            if pyname(nm) in self.statics:
+                return self._static_ref(pyname(nm))
+            # text-edit filter functions are integer ids in pyNuklear
+            if nm.startswith("nk_filter_"):
+                return "nk." + nm[len("nk_"):]
             # A bare `ctx` reference (e.g. `ctx->style.window…`) has no Python
             # equivalent -- pyNuklear exposes no general style-field API, and the
             # wrapper object is `nuklear`, not `ctx`. Flag rather than emit a line
@@ -211,7 +266,6 @@ class Transpiler:
                 raise Unsupported("ctx reference")
             if pyname(nm) in self.undefined:
                 raise Unsupported("uses undefined %s" % nm)
-            ref = node.referenced
             if ref is not None:
                 # A demo's own enum constant (e.g. THEME_WHITE, MENU_FILE) ->
                 # its integer value (only NK_* get the nice symbolic form above).
@@ -227,7 +281,15 @@ class Transpiler:
         if k == CursorKind.BINARY_OPERATOR or k == CursorKind.COMPOUND_ASSIGNMENT_OPERATOR:
             ch = list(node.get_children())
             op = self._binop(node, ch)
-            return "%s %s %s" % (self.expr(ch[0]), op, self.expr(ch[1]))
+            lhs, rhs = self.expr(ch[0]), self.expr(ch[1])
+            # C integer division truncates -> Python `//`.
+            if op == "/" and self._is_int_type(node.type):
+                op = "//"
+            # Pointer identity comparison (`current != &b`) -> `is`/`is not`
+            # (our pointers/boxes are lists; `==` would compare contents).
+            if op in ("==", "!=") and (self._is_box(ch[0]) or self._is_box(ch[1])):
+                op = "is" if op == "==" else "is not"
+            return "%s %s %s" % (lhs, op, rhs)
         if k == CursorKind.UNARY_OPERATOR:
             return self._unop(node)
         if k == CursorKind.CALL_EXPR:
@@ -241,7 +303,12 @@ class Transpiler:
             return "(%s if %s else %s)" % (self.expr(ch[1]), self.expr(ch[0]), self.expr(ch[2]))
         if k == CursorKind.ARRAY_SUBSCRIPT_EXPR:
             ch = list(node.get_children())
-            return "%s[%s]" % (self.expr(ch[0]), self.expr(ch[1]))
+            sub = "%s[%s]" % (self.expr(ch[0]), self.expr(ch[1]))
+            # indexing a char array yields a C char (int) -> ord() so it composes
+            # with arithmetic; `&arr[i]` (handled in _unop) keeps the string form.
+            if self._is_char_type(node.type):
+                return "ord(%s)" % sub
+            return sub
         if k == CursorKind.MEMBER_REF_EXPR:
             ch = list(node.get_children())
             base = self.expr(ch[0]) if ch else ""
@@ -260,7 +327,18 @@ class Transpiler:
         if raw in ("nk_false", "false"):
             return "0"
         if re.fullmatch(r"[A-Za-z_]\w*", raw):
-            return pyname(raw)
+            # resolve identifiers the same way DECL_REF does (statics, undefined,
+            # ctx, filters) -- a childless UNEXPOSED node reaches here.
+            if raw == "ctx":
+                raise Unsupported("ctx reference")
+            p = pyname(raw)
+            if p in self.statics:
+                return self._static_ref(p)
+            if p in self.undefined:
+                raise Unsupported("uses undefined %s" % raw)
+            if raw.startswith("nk_filter_"):
+                return "nk." + raw[len("nk_"):]
+            return p
         if re.fullmatch(r"-?\d+", raw):
             return raw
         if re.fullmatch(r"-?\d*\.\d+[fF]?", raw):
@@ -318,8 +396,21 @@ class Transpiler:
             return "-%s" % self.expr(operand)
         if pfx == "~":
             return "~%s" % self.expr(operand)
-        if pfx == "&" or pfx == "*":
-            raise Unsupported("pointer op '%s'" % pfx)
+        if pfx == "&":
+            inner = self._unwrap(operand)
+            # &boxed_static -> its box (a 1-element list)
+            if inner.kind == CursorKind.DECL_REF_EXPR \
+                    and pyname(inner.spelling) in self.static_live:
+                return '_st["%s"]' % pyname(inner.spelling)
+            # &arr[i] -> the element in string form (e.g. nk_button_text wants a
+            # 1-char string; the ord() char-value form is for arithmetic).
+            if inner.kind == CursorKind.ARRAY_SUBSCRIPT_EXPR:
+                ac = list(inner.get_children())
+                return "%s[%s]" % (self.expr(ac[0]), self.expr(ac[1]))
+            raise Unsupported("pointer op '&'")
+        if pfx == "*":
+            # dereference a pointer (a box in our model) -> its [0]
+            return "%s[0]" % self.expr(operand)
         if pfx in ("++", "--"):
             raise Unsupported("in/decrement")
         return self.expr(operand)
@@ -364,8 +455,13 @@ class Transpiler:
                 return "nuklear.labelf(%s, %s)" % (align, fmt)
             raise Unsupported("labelf arity")
         if name in STRUCT_CTORS:
-            return "%s(%s)" % (STRUCT_CTORS[name], self._render_args(args))
+            rendered = self._render_args(args)
+            if name == "nk_rgb":  # nk_rgb(r,g,b) -> Color(r,g,b, 255)
+                return "nk.Color(%s, 255)" % rendered
+            return "%s(%s)" % (STRUCT_CTORS[name], rendered)
         if name.startswith("nk_"):
+            if self.bound and name not in self.bound:
+                raise Unsupported("unbound %s" % name)
             # drop the leading ctx arg, map nk_foo -> nuklear.foo
             rest = args[1:] if args and self._is_ctx(args[0]) else args
             return "nuklear.%s(%s)" % (name[3:], self._render_args(rest))
@@ -376,6 +472,28 @@ class Transpiler:
     def _is_ctx(self, node):
         t = node.type
         return "nk_context" in t.spelling
+
+    _INT_KINDS = frozenset([
+        TypeKind.INT, TypeKind.UINT, TypeKind.SHORT, TypeKind.USHORT,
+        TypeKind.LONG, TypeKind.ULONG, TypeKind.LONGLONG, TypeKind.ULONGLONG,
+        TypeKind.CHAR_S, TypeKind.SCHAR, TypeKind.UCHAR, TypeKind.BOOL,
+    ])
+
+    def _is_int_type(self, t):
+        return t.get_canonical().kind in self._INT_KINDS
+
+    def _is_char_type(self, t):
+        return t.get_canonical().kind in (TypeKind.CHAR_S, TypeKind.SCHAR, TypeKind.UCHAR)
+
+    def _is_box(self, node):
+        """True if `node` renders to a box/pointer (an `&x` or a pointer static)."""
+        n = self._unwrap(node)
+        if n.kind == CursorKind.UNARY_OPERATOR and self._unary_op(n) == "&":
+            return True
+        if n.kind == CursorKind.DECL_REF_EXPR \
+                and self.statics.get(pyname(n.spelling)) == "pointer":
+            return True
+        return False
 
     # -- out-parameter widgets ----------------------------------------------
     def _unwrap(self, node):
@@ -412,6 +530,47 @@ class Transpiler:
                 return None
         return None
 
+    def _op_token(self, ch):
+        le, rs = ch[0].extent.end.offset, ch[1].extent.start.offset
+        return self.src[le:rs].decode("utf-8", "replace").strip()
+
+    def _special_stmt(self, indent, node):
+        """Handle statements that don't map 1:1: snprintf-into-buffer, the
+        buffer null-terminate, and the buffer-based edit_string. Returns True if
+        it emitted something."""
+        n = self._unwrap(node)
+        if n.kind == CursorKind.BINARY_OPERATOR:
+            ch = list(n.get_children())
+            if len(ch) == 2 and self._op_token(ch) == "=":
+                rc = self._as_call(ch[1])
+                # X = snprintf(buf, size, fmt, args...) -> buf = fmt % args; X = len(buf)
+                if rc and rc[0] == "snprintf" and len(rc[1]) >= 3:
+                    buf, fmt = self.expr(rc[1][0]), self.expr(rc[1][2])
+                    fa = [self.expr(a) for a in rc[1][3:]]
+                    rhs = "%s %% (%s,)" % (fmt, ", ".join(fa)) if fa else fmt
+                    self.emit(indent, "%s = %s" % (buf, rhs))
+                    self.emit(indent, "%s = len(%s)" % (self.expr(ch[0]), buf))
+                    return True
+                # buf[i] = 0  (C null-terminate on a char buffer) -> no-op
+                lc = self._unwrap(ch[0])
+                if lc.kind == CursorKind.ARRAY_SUBSCRIPT_EXPR:
+                    base = self._unwrap(list(lc.get_children())[0])
+                    if base.kind == CursorKind.DECL_REF_EXPR \
+                            and pyname(base.spelling) in self.char_buffers:
+                        return True
+        # nk_edit_string(ctx, flags, buf, &len, max, filter) -> (ev, buf) = ...
+        call = self._as_call(node)
+        if call and call[0] == "nk_edit_string":
+            a = call[1]
+            rest = a[1:] if a and self._is_ctx(a[0]) else a
+            if len(rest) >= 5:
+                flags, buf = self.expr(rest[0]), self.expr(rest[1])
+                mx, filt = self.expr(rest[3]), self.expr(rest[4])
+                self.emit(indent, "(_ev, %s) = nuklear.edit_string(%s, %s, len(%s), %s, %s)"
+                          % (buf, flags, buf, buf, mx, filt))
+                return True
+        return False
+
     def _try_outparam(self, name, args):
         """Return (target, call_expr) for an out-param widget, or None."""
         spec = OUTPARAM.get(name)
@@ -430,9 +589,23 @@ class Transpiler:
         return target, call
 
     # -- statement rendering --
+    def _has_parse_error(self, node):
+        if not self.error_offsets:
+            return False
+        s, e = node.extent.start.offset, node.extent.end.offset
+        return any(s <= off <= e for off in self.error_offsets)
+
     def stmt(self, indent, node):
         self.stmts += 1
         k = node.kind
+        # A leaf statement overlapping a parse error (unknown symbol from a
+        # version-skewed example) is untrustworthy -- clang drops/mangles its
+        # AST. Flag it. (Compound/if/for/while recurse so only the bad leaf goes.)
+        if k not in (CursorKind.COMPOUND_STMT, CursorKind.IF_STMT,
+                     CursorKind.FOR_STMT, CursorKind.WHILE_STMT) \
+                and self._has_parse_error(node):
+            self.unsup(indent, node, "unknown symbol / parse error")
+            return
         try:
             if k == CursorKind.COMPOUND_STMT:
                 self.block(indent, node)
@@ -464,6 +637,8 @@ class Transpiler:
             if k in (CursorKind.CALL_EXPR, CursorKind.BINARY_OPERATOR,
                      CursorKind.UNARY_OPERATOR, CursorKind.COMPOUND_ASSIGNMENT_OPERATOR,
                      CursorKind.UNEXPOSED_EXPR, CursorKind.PAREN_EXPR):
+                if self._special_stmt(indent, node):
+                    return
                 call = self._as_call(node)
                 if call and call[0] in OUTPARAM:
                     op = self._try_outparam(*call)
@@ -503,6 +678,8 @@ class Transpiler:
             if v.kind != CursorKind.VAR_DECL:
                 self.unsup(indent, v, "non-var decl")
                 continue
+            if v.storage_class == StorageClass.STATIC:
+                continue  # handled once in the persistent _st init block
             nm = pyname(v.spelling)
             # pointers / structs -> unsupported (no Python equivalent without box
             # analysis / struct modelling). Record the name so later uses flag too.
@@ -521,6 +698,10 @@ class Transpiler:
                                TypeKind.VARIABLEARRAY):
                 if init and self._has_string(init[-1]):
                     self.emit(indent, "%s = %s" % (nm, self.expr(init[-1])))
+                elif self._is_char_type(v.type.get_array_element_type()):
+                    # a char buffer (e.g. snprintf/edit_string target) -> str
+                    self.emit(indent, '%s = ""' % nm)
+                    self.char_buffers.add(nm)
                 else:
                     self.unsup(indent, v, "array local")
                     self.undefined.add(nm)
@@ -610,6 +791,7 @@ class Transpiler:
         raise Unsupported("for-inc")
 
     def run(self, func_cursor):
+        self.func_name = func_cursor.spelling
         # Non-ctx parameters become Python params (with `=0` defaults so the
         # simple demo runner can still call `fn(nuklear)`).
         self.params = []
@@ -623,7 +805,66 @@ class Transpiler:
                 body = c
         if body is None:
             raise SystemExit("function has no body")
+        self._analyze_statics(body)
+        if self.statics:
+            self._emit_static_init(1)
         self.block(1, body)
+
+    # -- static-local persistence + box analysis ----------------------------
+    def _analyze_statics(self, body):
+        for c in body.walk_preorder():
+            if c.kind == CursorKind.VAR_DECL and c.storage_class == StorageClass.STATIC:
+                t = c.type
+                init = [x for x in c.get_children() if x.kind.is_expression()]
+                if t.kind == TypeKind.POINTER:
+                    kind = "pointer"
+                elif t.kind in (TypeKind.CONSTANTARRAY, TypeKind.INCOMPLETEARRAY,
+                                TypeKind.VARIABLEARRAY):
+                    # only a char array from a string literal maps cleanly.
+                    kind = ("array" if init and self._unwrap(init[-1]).kind
+                            == CursorKind.STRING_LITERAL else "bad")
+                elif t.get_canonical().kind == TypeKind.RECORD:
+                    kind = "bad"  # struct static (brace-init) -> not modelled
+                else:
+                    kind = "scalar"
+                nm = pyname(c.spelling)
+                self.statics[nm] = kind
+                self.static_decls[nm] = c
+
+    def _emit_static_init(self, indent):
+        self.emit(indent, "_st = %s.__dict__" % self.func_name)
+        self.emit(indent, 'if "_init" not in _st:')
+        self.emit(indent + 1, '_st["_init"] = 1')
+        # non-pointers first (a pointer init like `&a` references a's box).
+        order = [n for n in self.static_decls if self.statics[n] != "pointer"]
+        order += [n for n in self.static_decls if self.statics[n] == "pointer"]
+        for n in order:
+            kind = self.statics[n]
+            if kind == "bad":
+                continue  # not modelled; _static_ref flags any use
+            v = self.static_decls[n]
+            init = [x for x in v.get_children() if x.kind.is_expression()]
+            try:
+                if kind == "scalar":
+                    if init:
+                        val = self.expr(init[-1])
+                    else:
+                        val = "0.0" if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE) else "0"
+                    line = '_st["%s"] = [%s]' % (n, val)
+                elif kind == "array":
+                    line = '_st["%s"] = %s' % (n, self.expr(init[-1]))
+                else:  # pointer
+                    line = '_st["%s"] = %s' % (n, self.expr(init[-1]) if init else "None")
+                self.emit(indent + 1, line)
+                self.static_live.add(n)
+            except Unsupported:
+                pass  # left out of _st -> _static_ref flags any use
+
+    def _static_ref(self, name):
+        """Value-read form of a static: scalars are boxed lists (deref [0])."""
+        if name not in self.static_live:
+            raise Unsupported("static %s not modelled" % name)
+        return ('_st["%s"][0]' if self.statics[name] == "scalar" else '_st["%s"]') % name
 
 
 def _clang_builtin_include():
@@ -721,6 +962,16 @@ def main():
         sys.exit("function %r not found in %s" % (args.function, args.source))
 
     t = Transpiler(tu, src, build_const_map())
+    try:
+        from pynuklear import _nuklearc
+        t.bound = {n for n in dir(_nuklearc) if n.startswith(("nk_", "nkWrapper_"))}
+    except Exception:
+        t.bound = set()
+    # Parse errors in the demo source itself (e.g. symbols from a newer upstream
+    # example that the vendored nuklear.h lacks) -> flag the affected statements.
+    t.error_offsets = [d.location.offset for d in tu.diagnostics
+                       if d.severity >= ci.Diagnostic.Error and d.location.file
+                       and os.path.abspath(d.location.file.name) == src_abs]
     t.run(func)
 
     header = [
