@@ -84,9 +84,58 @@ image needed `libwayland-cursor` + `libdecor` (added to the Dockerfile).
   (a 1.32.0 demo passes a value to a spec-less "Progressbar" format). The general
   robustness (parse-error / unbound / unresolved-NK flagging) stays as a safety net.
 
+## Update 2026-07-01 (2) — combo dropdowns were EMPTY; array/struct modelling
+
+Bill: "the combo box drop downs don't work" → clarified "the dropdown shows, but
+nothing is in them." Root cause: the combo **item** widgets read `static`
+**arrays** (`weapons[]`, `check_values[]`, `position[]`, `selected[]`) and
+`static struct nk_color` locals, all of which the transpiler flagged
+`# UNSUPPORTED` ("… not modelled") — so the combo popup opened but every item was
+skipped. Extended `tools/gen_demo.py` to model them, all verified end-to-end:
+
+- **Static/local scalar & string arrays → Python lists** (`_list_init`, kind
+  `list`). Zero-padded to the declared length (`int a[5]` → `[0,0,0,0,0]`); an
+  init-list `{…}` transpiles its elements. Fixed a subtle bug: for `int a[5]` the
+  **array-size literal `5` is itself a child expression**, so "last expression" is
+  the size, not the initializer — now find the INIT_LIST/STRING child explicitly
+  (`_array_init_node`). Local `const char *names[]` / `float ratios[]` are modelled
+  too (previously mis-handled as a single string, then not even flagged → NameError).
+- **`static struct nk_color c = {…}` → a persisted instance** (`nk.Color(…)`, kind
+  `struct`; fields are `def_rw`/mutable, so `c.r = …` works). `STRUCT_TYPE_MAP`.
+- **Scope-unique static keys.** overview.c has five different `static int
+  selected[...]` (sizes 4/16/16/32/4). The old name-keyed model kept only the last
+  → the 16-elem grid loop would `IndexError` a 4-elem list. Now each decl gets a
+  scope-unique pykey (`selected`, `selected_2`, …) resolved at each reference via
+  the referenced decl's **USR** (`static_key_by_usr`); bare-text atoms fall back
+  by name.
+- **`nk_combo` / `nk_layout_row` drop the C count arg** — both Python wrappers
+  derive it from the list (`nk_combo(ctx,items,count,…)` → `combo(items,…)`).
+- **C implicit float→int narrowing** (`_narrow`). The demo literally passes
+  `100.0f` to `nk_property_int`'s `int max`; C truncates silently, nanobind
+  rejects a Python float. Honor clang's implicit cast: int-typed conversion over a
+  float operand → `int(…)`.
+- **`sprintf(buf,fmt,…)`** now transpiles (combo/label headers were blank), with
+  C→Python format normalization (`%lu`/`%zu` length modifiers stripped, `%i`/`%u`
+  → `%d`) shared with the existing `snprintf` path (`_sprintf_rhs`).
+
+Coverage: overview **77% → 89%**, node_editor 31% → 34%, calculator still 100%.
+**Verification (Xvfb+llvmpipe):** all four demos run closed (exit 0) AND a
+"force-open" harness (stub every `*_begin`→True and matching `*_end`→no-op, so the
+item bodies execute inline without unbalancing Nuklear's popup stack) runs the
+overview item bodies for 3 frames with **no errors** — this is what caught the
+`layout_row`/`property_int`/`names` bugs, which only run when a container is open.
+
+Note on "hover doesn't work": in the real `make demo` path `PYGLFW_LIBRARY=
+/usr/lib64/libglfw.so.3` forces one shared libglfw for both pyglfw and the C
+extension, so mouse motion/hover is fed normally (the same input path that opens
+combos on click). The empty-dropdown fix was the substantive issue.
+
 ## Remaining follow-up
 - node_editor: file-level `static struct nodeEditor` graph state (opens, logic skipped).
 - style: `switch` → if/elif (opens; it's a style-setter anyway).
+- overview: the color-picker HSV branch (`nk_color_hsva_bv`/`nk_hsva_bv` unbound +
+  a local `nk_byte tmp[4]`), the chart `for`-loop, and the `time`/`localtime`
+  clock combo remain skipped.
 
 ## Goal (Bill's asks, 2026-06-30)
 

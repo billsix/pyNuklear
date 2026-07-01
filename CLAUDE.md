@@ -95,7 +95,27 @@ way the curated C++ does, because they define the *Python API contract*:
 Python demo from a Nuklear example C file. Handles the UI/control-flow subset
 (incl. out-param widgets → tuple returns, the `nk_tree_push` macro, `if`/`for`/
 `while`/`switch`-not-yet) and emits `# UNSUPPORTED` markers (never silently-wrong
-Python) for the rest; ~86% on overview.c. The hand-port
+Python) for the rest; ~89% on overview.c. Data-model notes worth knowing before
+touching it (added when the combo dropdowns came up empty — the item widgets read
+arrays/structs the transpiler was skipping):
+- **`static` locals persist in the function's `__dict__`** (`_st`). Scalars are
+  boxed as 1-element lists (so C `double *p = &a` can alias). **Scalar/string
+  arrays → Python lists** (`_list_init`, zero-padded to declared length); **`static
+  struct nk_color = {…}` → a persisted `nk.Color(…)` instance** (`STRUCT_TYPE_MAP`;
+  fields are `def_rw`, so `c.r = …` works). Local (non-static) scalar/string arrays
+  become plain Python lists too.
+- **Static keys are scope-unique** (`selected`, `selected_2`, …) resolved per
+  reference via the referenced decl's **USR** — overview.c reuses `static int
+  selected[...]` in five sibling scopes with *different sizes*, so a name-keyed
+  model would `IndexError`.
+- **`nk_combo` / `nk_layout_row` drop the C count arg** (the Python wrappers derive
+  it from the list). **C implicit float→int narrowing is honored** (`_narrow`:
+  `100.0f` passed to an `int` param → `int(...)`, because nanobind won't coerce a
+  Python float). **`sprintf`/`snprintf` → `buf = fmt % (...)`** with C format
+  normalization (strip `%lu`/`%zu` length modifiers, `%i`/`%u`→`%d`).
+- **Gotcha:** for `int a[5]` the array-size literal `5` is itself a child
+  expression of the decl — the initializer is a *separate* INIT_LIST/STRING child
+  (`_array_init_node`), so don't take "the last child expression" as the init. The hand-port
 `src/pynuklear/demo/overview.py` is still there but the **generated** demos live
 under `src/pynuklear/demo/generated/` (gitignored; `make gen-demos` /
 `tools/gen_all_demos.sh` regenerate from the vendored `tools/gen_demo_samples/*.c`).

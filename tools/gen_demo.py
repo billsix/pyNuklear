@@ -43,6 +43,12 @@ STRUCT_CTORS = {
     "nk_rect": "nk.Rect", "nk_recti": "nk.Recti", "nk_vec2": "nk.Vec2",
     "nk_vec2i": "nk.Vec2i", "nk_rgb": "nk.Color", "nk_rgba": "nk.Color",
 }
+# Record tag -> Python struct type, for modelling `static struct nk_color c = {…}`
+# locals as a persisted instance (fields are def_rw / mutable in the bindings).
+STRUCT_TYPE_MAP = {
+    "nk_color": "nk.Color", "nk_colorf": "nk.ColorF", "nk_vec2": "nk.Vec2",
+    "nk_vec2i": "nk.Vec2i", "nk_rect": "nk.Rect", "nk_recti": "nk.Recti",
+}
 # <limits.h>/<float.h> macros expand to an INTEGER_LITERAL whose *source text* is
 # still the macro name -- map the common ones to their value.
 C_LIMITS = {
@@ -93,10 +99,17 @@ class Transpiler:
         # `static` locals must persist across frames (Python re-runs the demo
         # function every frame). We stash them in the function's __dict__ (`_st`)
         # and box scalars as 1-element lists so pointers (`double *current=&a`)
-        # can alias them. self.statics: name -> 'scalar' | 'array' | 'pointer'.
+        # can alias them. self.statics: pykey -> 'scalar' | 'array' | 'list' |
+        # 'struct' | 'pointer' | 'bad'. A `pykey` is a *scope-unique* Python name
+        # (the C name, suffixed `_2`, `_3`, … when the same identifier is declared
+        # in sibling scopes -- overview.c has five different `static int
+        # selected[...]`). References resolve to a pykey via the referenced decl's
+        # USR (static_key_by_usr); bare-text atoms (`&check`) fall back by name.
         self.statics = {}
         self.static_decls = {}
         self.static_live = set()
+        self.static_key_by_usr = {}
+        self.static_key_by_name = {}
         self.func_name = None
         # char-array locals rendered as Python strings (display buffers).
         self.char_buffers = set()
@@ -207,7 +220,7 @@ class Transpiler:
         if k == CursorKind.UNEXPOSED_EXPR:
             ch = list(node.get_children())
             if len(ch) == 1:
-                return self.expr(ch[0])
+                return self._narrow(node, ch[0], self.expr(ch[0]))
             # clang often represents a call as a multi-child UNEXPOSED_EXPR
             # (callee, args...) rather than a CALL_EXPR.
             if len(ch) >= 1 and self._callee_name(ch[0]):
@@ -253,8 +266,9 @@ class Transpiler:
                 return "1"
             if nm in ("nk_false", "false"):
                 return "0"
-            if pyname(nm) in self.statics:
-                return self._static_ref(pyname(nm))
+            sk = self._static_key(node)  # precise: via the referenced decl's USR
+            if sk is not None:
+                return self._static_ref(sk)
             # text-edit filter functions are integer ids in pyNuklear
             if nm.startswith("nk_filter_"):
                 return "nk." + nm[len("nk_"):]
@@ -297,7 +311,7 @@ class Transpiler:
         if k == CursorKind.CSTYLE_CAST_EXPR or k == CursorKind.UNEXPOSED_EXPR:
             ch = list(node.get_children())
             if ch:
-                return self.expr(ch[-1])
+                return self._narrow(node, ch[-1], self.expr(ch[-1]))
         if k == CursorKind.CONDITIONAL_OPERATOR:
             ch = list(node.get_children())
             return "(%s if %s else %s)" % (self.expr(ch[1]), self.expr(ch[0]), self.expr(ch[2]))
@@ -332,8 +346,8 @@ class Transpiler:
             if raw == "ctx":
                 raise Unsupported("ctx reference")
             p = pyname(raw)
-            if p in self.statics:
-                return self._static_ref(p)
+            if p in self.static_key_by_name:  # bare-text ref -> last decl of name
+                return self._static_ref(self.static_key_by_name[p])
             if p in self.undefined:
                 raise Unsupported("uses undefined %s" % raw)
             if raw.startswith("nk_filter_"):
@@ -458,6 +472,23 @@ class Transpiler:
                     return "nuklear.labelf(%s, %s %% (%s,))" % (align, fmt, ", ".join(fa))
                 return "nuklear.labelf(%s, %s)" % (align, fmt)
             raise Unsupported("labelf arity")
+        if name == "nk_combo":
+            # C: nk_combo(ctx, items, count, selected, item_height, size)
+            # py: nuklear.combo(items, selected, item_height, size) -- the wrapper
+            # derives count from the Python list, so drop the count arg.
+            rest = args[1:] if args and self._is_ctx(args[0]) else args
+            if len(rest) >= 5:
+                keep = [rest[0]] + rest[2:]  # items, selected, item_height, size
+                return "nuklear.combo(%s)" % self._render_args(keep)
+            raise Unsupported("combo arity")
+        if name == "nk_layout_row":
+            # C: nk_layout_row(ctx, fmt, height, cols, ratios)
+            # py: nuklear.layout_row(fmt, height, ratios) -- count from the list.
+            rest = args[1:] if args and self._is_ctx(args[0]) else args
+            if len(rest) >= 4:
+                keep = [rest[0], rest[1], rest[3]]  # fmt, height, ratios
+                return "nuklear.layout_row(%s)" % self._render_args(keep)
+            raise Unsupported("layout_row arity")
         if name in STRUCT_CTORS:
             rendered = self._render_args(args)
             if name == "nk_rgb":  # nk_rgb(r,g,b) -> Color(r,g,b, 255)
@@ -486,6 +517,15 @@ class Transpiler:
     def _is_int_type(self, t):
         return t.get_canonical().kind in self._INT_KINDS
 
+    def _narrow(self, outer, inner, rendered):
+        """Honor C's implicit float->int narrowing at a conversion node: C
+        silently truncates a `100.0f` passed to an `int` param, but nanobind
+        rejects a Python float where an int is required. (int->float is fine.)"""
+        if self._is_int_type(outer.type) and inner.type.get_canonical().kind in (
+                TypeKind.FLOAT, TypeKind.DOUBLE):
+            return "int(%s)" % rendered
+        return rendered
+
     def _is_char_type(self, t):
         return t.get_canonical().kind in (TypeKind.CHAR_S, TypeKind.SCHAR, TypeKind.UCHAR)
 
@@ -494,9 +534,10 @@ class Transpiler:
         n = self._unwrap(node)
         if n.kind == CursorKind.UNARY_OPERATOR and self._unary_op(n) == "&":
             return True
-        if n.kind == CursorKind.DECL_REF_EXPR \
-                and self.statics.get(pyname(n.spelling)) == "pointer":
-            return True
+        if n.kind == CursorKind.DECL_REF_EXPR:
+            sk = self._static_key(n)
+            if sk is not None and self.statics.get(sk) == "pointer":
+                return True
         return False
 
     # -- out-parameter widgets ----------------------------------------------
@@ -549,10 +590,8 @@ class Transpiler:
                 rc = self._as_call(ch[1])
                 # X = snprintf(buf, size, fmt, args...) -> buf = fmt % args; X = len(buf)
                 if rc and rc[0] == "snprintf" and len(rc[1]) >= 3:
-                    buf, fmt = self.expr(rc[1][0]), self.expr(rc[1][2])
-                    fa = [self.expr(a) for a in rc[1][3:]]
-                    rhs = "%s %% (%s,)" % (fmt, ", ".join(fa)) if fa else fmt
-                    self.emit(indent, "%s = %s" % (buf, rhs))
+                    buf = self.expr(rc[1][0])
+                    self.emit(indent, "%s = %s" % (buf, self._sprintf_rhs(rc[1][2], rc[1][3:])))
                     self.emit(indent, "%s = len(%s)" % (self.expr(ch[0]), buf))
                     return True
                 # buf[i] = 0  (C null-terminate on a char buffer) -> no-op
@@ -562,8 +601,13 @@ class Transpiler:
                     if base.kind == CursorKind.DECL_REF_EXPR \
                             and pyname(base.spelling) in self.char_buffers:
                         return True
-        # nk_edit_string(ctx, flags, buf, &len, max, filter) -> (ev, buf) = ...
+        # sprintf(buf, fmt, args...) -> buf = fmt % (args,)  (combo/label headers)
         call = self._as_call(node)
+        if call and call[0] == "sprintf" and len(call[1]) >= 2:
+            buf = self.expr(call[1][0])
+            self.emit(indent, "%s = %s" % (buf, self._sprintf_rhs(call[1][1], call[1][2:])))
+            return True
+        # nk_edit_string(ctx, flags, buf, &len, max, filter) -> (ev, buf) = ...
         if call and call[0] == "nk_edit_string":
             a = call[1]
             rest = a[1:] if a and self._is_ctx(a[0]) else a
@@ -574,6 +618,22 @@ class Transpiler:
                           % (buf, flags, buf, buf, mx, filt))
                 return True
         return False
+
+    # C printf length modifiers (%lu, %zu, %lld, …) that Python's `%` rejects;
+    # `i`/`u` conversions have no Python equivalent -> map to `d`.
+    _CFMT = re.compile(r"%([-+ #0-9.*]*)(?:hh|ll|[lhLzjt])*([diouxXeEfFgGcs%])")
+
+    def _norm_c_format(self, fmt_src):
+        """Normalise a rendered C format-string literal to Python `%` form."""
+        return self._CFMT.sub(
+            lambda m: "%" + m.group(1) + ("d" if m.group(2) in "iu" else m.group(2)),
+            fmt_src)
+
+    def _sprintf_rhs(self, fmt_node, arg_nodes):
+        """RHS for `buf = fmt % (args,)` from a (s)(n)printf's fmt + arg nodes."""
+        fmt = self._norm_c_format(self.expr(fmt_node))
+        fa = [self.expr(a) for a in arg_nodes]
+        return "%s %% (%s,)" % (fmt, ", ".join(fa)) if fa else fmt
 
     def _try_outparam(self, name, args):
         """Return (target, call_expr) for an out-param widget, or None."""
@@ -696,16 +756,25 @@ class Transpiler:
                 self.undefined.add(nm)
                 continue
             init = [c for c in v.get_children() if c.kind.is_expression()]
-            # arrays: a char array initialized from a string literal maps cleanly
-            # to a Python str; any other array is unsupported.
+            # arrays, keyed by element type: a `char[]` is a string buffer (str);
+            # a scalar/string array (`int a[5]`, `const char *names[]`, `float
+            # r[]`) is a Python list; anything else is unsupported.
             if v.type.kind in (TypeKind.CONSTANTARRAY, TypeKind.INCOMPLETEARRAY,
                                TypeKind.VARIABLEARRAY):
-                if init and self._has_string(init[-1]):
-                    self.emit(indent, "%s = %s" % (nm, self.expr(init[-1])))
-                elif self._is_char_type(v.type.get_array_element_type()):
-                    # a char buffer (e.g. snprintf/edit_string target) -> str
-                    self.emit(indent, '%s = ""' % nm)
-                    self.char_buffers.add(nm)
+                elem = v.type.get_array_element_type()
+                strlit = self._array_init_node(v)
+                if self._is_char_type(elem):
+                    if strlit is not None and strlit.kind == CursorKind.STRING_LITERAL:
+                        self.emit(indent, "%s = %s" % (nm, self.expr(strlit)))
+                    else:  # a char buffer (snprintf/edit_string target) -> str
+                        self.emit(indent, '%s = ""' % nm)
+                        self.char_buffers.add(nm)
+                elif self._is_scalar_or_str(elem):
+                    try:
+                        self.emit(indent, "%s = %s" % (nm, self._list_init(v)))
+                    except Unsupported as e:
+                        self.unsup(indent, v, str(e))
+                        self.undefined.add(nm)
                 else:
                     self.unsup(indent, v, "array local")
                     self.undefined.add(nm)
@@ -824,16 +893,57 @@ class Transpiler:
                     kind = "pointer"
                 elif t.kind in (TypeKind.CONSTANTARRAY, TypeKind.INCOMPLETEARRAY,
                                 TypeKind.VARIABLEARRAY):
-                    # only a char array from a string literal maps cleanly.
-                    kind = ("array" if init and self._unwrap(init[-1]).kind
-                            == CursorKind.STRING_LITERAL else "bad")
+                    # NB: for `int a[5]` the size literal `5` is itself a child
+                    # expression, so we can't just take the last expr -- find the
+                    # real initializer (an init-list or string) explicitly.
+                    u = self._array_init_node(c)
+                    if u is not None and u.kind == CursorKind.STRING_LITERAL:
+                        kind = "array"  # char buffer from a string literal
+                    elif self._is_scalar_or_str(t.element_type):
+                        # `{a,b,c}` (or no init -> zero-filled) over scalars/strings
+                        # -> a Python list. A non-scalar element type is out of scope.
+                        kind = "list"
+                    else:
+                        kind = "bad"
                 elif t.get_canonical().kind == TypeKind.RECORD:
-                    kind = "bad"  # struct static (brace-init) -> not modelled
+                    # `static struct nk_color c = {…}` -> a persisted instance,
+                    # if we know the Python type and it has a brace initializer.
+                    tag = t.get_declaration().spelling
+                    kind = ("struct" if tag in STRUCT_TYPE_MAP
+                            and init and self._unwrap(init[-1]).kind
+                            == CursorKind.INIT_LIST_EXPR else "bad")
                 else:
                     kind = "scalar"
-                nm = pyname(c.spelling)
-                self.statics[nm] = kind
-                self.static_decls[nm] = c
+                base = pyname(c.spelling)
+                key = base
+                n = 2
+                while key in self.statics:  # disambiguate sibling-scope reuse
+                    key, n = "%s_%d" % (base, n), n + 1
+                self.statics[key] = kind
+                self.static_decls[key] = c
+                self.static_key_by_usr[c.get_usr()] = key
+                self.static_key_by_name[base] = key
+
+    def _array_init_node(self, decl):
+        """The initializer of an array VAR_DECL (an INIT_LIST_EXPR or STRING_
+        LITERAL child), skipping the array-size literal; None if uninitialised."""
+        for x in decl.get_children():
+            u = self._unwrap(x)
+            if u.kind in (CursorKind.INIT_LIST_EXPR, CursorKind.STRING_LITERAL):
+                return u
+        return None
+
+    def _is_scalar_or_str(self, t):
+        """An array element type we can hold in a Python list: a number, a char,
+        or a `const char *` (string)."""
+        ck = t.get_canonical().kind
+        if ck == TypeKind.POINTER:
+            return self._is_char_type(t.get_pointee())
+        return ck in self._INT_KINDS or ck in (TypeKind.FLOAT, TypeKind.DOUBLE)
+
+    def _array_len(self, t):
+        """Declared element count for a CONSTANTARRAY, else None."""
+        return t.get_array_size() if t.kind == TypeKind.CONSTANTARRAY else None
 
     def _emit_static_init(self, indent):
         self.emit(indent, "_st = %s.__dict__" % self.func_name)
@@ -856,7 +966,14 @@ class Transpiler:
                         val = "0.0" if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE) else "0"
                     line = '_st["%s"] = [%s]' % (n, val)
                 elif kind == "array":
-                    line = '_st["%s"] = %s' % (n, self.expr(init[-1]))
+                    line = '_st["%s"] = %s' % (n, self.expr(self._array_init_node(v)))
+                elif kind == "list":
+                    line = '_st["%s"] = %s' % (n, self._list_init(v))
+                elif kind == "struct":
+                    ctor = STRUCT_TYPE_MAP[v.type.get_declaration().spelling]
+                    il = self._unwrap(init[-1])
+                    fields = [self.expr(e) for e in il.get_children()]
+                    line = '_st["%s"] = %s(%s)' % (n, ctor, ", ".join(fields))
                 else:  # pointer
                     line = '_st["%s"] = %s' % (n, self.expr(init[-1]) if init else "None")
                 self.emit(indent + 1, line)
@@ -864,11 +981,32 @@ class Transpiler:
             except Unsupported:
                 pass  # left out of _st -> _static_ref flags any use
 
+    def _list_init(self, decl):
+        """Python-list literal for a `static T a[N] = {…}` (or uninitialised)
+        array of scalars/strings, zero-padded to the declared length."""
+        t = decl.type
+        default = "0.0" if t.element_type.get_canonical().kind in (
+            TypeKind.FLOAT, TypeKind.DOUBLE) else \
+            ('""' if t.element_type.get_canonical().kind == TypeKind.POINTER else "0")
+        il = self._array_init_node(decl)
+        elems = [self.expr(e) for e in il.get_children()] if il else []
+        n = self._array_len(t) or len(elems)
+        elems += [default] * (n - len(elems))
+        return "[%s]" % ", ".join(elems)
+
     def _static_ref(self, name):
-        """Value-read form of a static: scalars are boxed lists (deref [0])."""
+        """Value-read form of a static: scalars are boxed lists (deref [0]);
+        arrays/lists/structs are the object itself (`_st[name]`)."""
         if name not in self.static_live:
             raise Unsupported("static %s not modelled" % name)
         return ('_st["%s"][0]' if self.statics[name] == "scalar" else '_st["%s"]') % name
+
+    def _static_key(self, node):
+        """Resolve a DECL_REF node to its scope-unique static pykey, or None."""
+        ref = getattr(node, "referenced", None)
+        if ref is not None:
+            return self.static_key_by_usr.get(ref.get_usr())
+        return None
 
 
 def _clang_builtin_include():
