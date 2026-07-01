@@ -17,7 +17,9 @@ RUN --mount=type=cache,target=/var/cache/libdnf5 \
                    gcc-c++ \
                    git \
                    glfw-devel \
+                   libdecor \
                    libwayland-client \
+                   libwayland-cursor \
                    libwayland-egl \
                    libxkbcommon \
                    mesa-dri-drivers \
