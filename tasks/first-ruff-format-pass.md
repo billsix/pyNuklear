@@ -1,6 +1,7 @@
 # Put the repository through the ruff gate for the first time
 
-**Status:** proposed — needs go-ahead. Created 2026-12-14 (William Emerison Six <billsix@gmail.com>).
+**Status:** in progress (go-ahead: William Emerison Six <billsix@gmail.com>, 2026-12-14;
+branch `first-ruff-format-pass`). Created 2026-12-14.
 **Priority:** 4
 **Difficulty:** 3
 
@@ -41,7 +42,12 @@ explicit ones first.
    `.git-blame-ignore-revs`.
 4. `make format` twice (the second run changes nothing), then `make demo`.
 
-## Open questions
+## Decisions
+
+- Open question 1 (William Emerison Six <billsix@gmail.com>, 2026-12-14): yes, the whole
+  repository, as one commit listed in `.git-blame-ignore-revs`.
+
+## Open questions (answered)
 
 1. Apply the 80-column `ruff format` rewrite to the whole repository (about 1,600 changed
    lines, mostly `demo/overview.py`)? Recommendation: yes, as one commit listed in
