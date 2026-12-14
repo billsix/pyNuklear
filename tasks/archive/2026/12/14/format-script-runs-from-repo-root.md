@@ -21,4 +21,4 @@ repository's files from `/pyNuklear`. That run showed the repository has never b
 through this gate. `ruff format --line-length=80` rewrites 9 files (about 1,600 lines),
 and `ruff check` reports 26 findings, 13 of which `--fix` cannot repair. Those rewrites
 were reverted, so `make format` now exits nonzero, reporting a red baseline it used to
-hide. Formatting the repository is its own decision: `tasks/first-ruff-format-pass.md`.
+hide. Formatting the repository is its own decision: `tasks/archive/2026/12/14/first-ruff-format-pass.md`.
