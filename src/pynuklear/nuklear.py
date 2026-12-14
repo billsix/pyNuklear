@@ -26,7 +26,7 @@
 # ctypes -- it simply calls the nanobind-bound functions in `_nuklearc`.
 
 import inspect
-from enum import Enum, IntEnum
+from enum import IntEnum
 
 from pynuklear import _nuklearc as _nk
 

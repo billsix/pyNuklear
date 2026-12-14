@@ -18,7 +18,6 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-import sys
 import os
 import OpenGL.GL as gl
 import OpenGL.GL.shaders as shaders
@@ -27,7 +26,6 @@ import glfw
 from pynuklear.demo.glfw_opengl3 import matrixstack as ms
 import ctypes
 import math
-import pynuklear as nk
 
 
 pwd = os.path.dirname(os.path.abspath(__file__))

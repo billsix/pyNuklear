@@ -23,8 +23,6 @@
 import sys
 import os
 import OpenGL.GL as gl
-import OpenGL.GL.shaders as shaders
-import numpy as np
 import glfw
 import ctypes
 import math
@@ -33,8 +31,8 @@ import math
 import pynuklear as nk
 import pynuklear.glfw3 as nkglfw3
 from pynuklear.demo.glfw_opengl3 import matrixstack as ms
-from pynuklear.demo.glfw_opengl3.demoTriangle import *
-from pynuklear.demo.overview import *
+from pynuklear.demo.glfw_opengl3.demoTriangle import Triangle
+from pynuklear.demo.overview import overview
 
 
 
@@ -73,7 +71,7 @@ def demo():
 
     def on_key(window, key, scancode, action, mods):
         if key == glfw.KEY_ESCAPE and action == glfw.PRESS:
-            glfwSetWindowShouldClose(window, 1)
+            glfw.set_window_should_close(window, 1)
 
 
     glfw.set_key_callback(window, on_key)
@@ -108,6 +106,10 @@ def demo():
     # PYNUKLEAR_DEMO_MAX_FRAMES=N to render N frames and exit cleanly.
     _max_frames = int(os.environ.get("PYNUKLEAR_DEMO_MAX_FRAMES", "0") or 0)
     _frame = 0
+    # Widget state kept across frames.
+    op = 0
+    prop = 20
+    background = nk.ColorF(r=0.10, g=0.18, b=0.24, a=1.0)
     while not glfw.window_should_close(window):
         _frame += 1
         if _max_frames and _frame > _max_frames:
@@ -184,11 +186,6 @@ def demo():
             nuklear.layout_row_dynamic(height=30.0,
                                        columns=2)
 
-            try:
-                op
-            except Exception:
-                op = 0
-
             if nuklear.option_label(label="easy",
                                     active=op == 0):
                                         op = 0
@@ -198,11 +195,6 @@ def demo():
 
             nuklear.layout_row_dynamic(height=25.0,
                                        columns=1)
-
-            try:
-                prop
-            except Exception:
-                prop = 20
 
             prop = nuklear.property_int(name="Compression:",
                                         minV=0,
@@ -215,14 +207,6 @@ def demo():
                                        columns=1)
             nuklear.label(text="background:",
                           alignment=nk.TextAlign.TEXT_LEFT)
-
-            try:
-                background
-            except Exception:
-                background = nk.ColorF(r=0.10,
-                                                      g=0.18,
-                                                      b=0.24,
-                                                      a=1.0)
 
             nuklear.layout_row_dynamic(height=25.0,
                                        columns=1)

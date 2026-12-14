@@ -18,9 +18,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-import os
 import sys
-import ctypes
 
 if __name__ == '__main__':
     print("overview.py is a library, not a program.  Look at README.md for use of pyNuklear")
@@ -424,7 +422,7 @@ def overview(nuklear):
                 with nk.LayoutRow(ctx=nuklear.ctx,
                                   layout_format=nk.LayoutFormat.STATIC,
                                   height=30.0,
-                                  ratio=[120.0, 150.0]) as lr:
+                                  ratio=[120.0, 150.0]):
                     global basicSlider
                     try:
                         basicSlider
@@ -455,7 +453,7 @@ def overview(nuklear):
                         progFloat = 40
 
                     nuklear.label(text="Progressbar: ",
-                                  alignment=nk.TextAlign.TEXT_LEFT);
+                                  alignment=nk.TextAlign.TEXT_LEFT)
                     (modified, progFloat) = nuklear.progress(cur=progFloat,
                                                              max=100,
                                                              is_modifyable=nk.Modify.MODIFIABLE)
@@ -463,7 +461,7 @@ def overview(nuklear):
                 with nk.LayoutRow(ctx=nuklear.ctx,
                                   layout_format=nk.LayoutFormat.STATIC,
                                   height=25.0,
-                                  ratio=[120.0, 150.0]) as lr:
+                                  ratio=[120.0, 150.0]):
                     global basicFloat
                     try:
                         basicFloat
@@ -471,7 +469,7 @@ def overview(nuklear):
                         basicFloat = 2.0
 
                     nuklear.label(text="Property float:",
-                                  alignment=nk.TextAlign.TEXT_LEFT);
+                                  alignment=nk.TextAlign.TEXT_LEFT)
                     basicFloat = nuklear.property_float(name="Float:",
                                                         minV=0.0,
                                                         val=basicFloat,
@@ -484,13 +482,13 @@ def overview(nuklear):
                     except Exception:
                         basicInt = 10
                     nuklear.label(text="Property int:",
-                                  alignment=nk.TextAlign.TEXT_LEFT);
+                                  alignment=nk.TextAlign.TEXT_LEFT)
                     basicInt = nuklear.property_int(name="Int:",
                                                     minV=0,
                                                     val=basicInt,
                                                     maxV=100,
                                                     step=1,
-                                                    inc_per_pixel=1);
+                                                    inc_per_pixel=1)
                 # TODO -- I don't think I need to port this
                 # nuklear.label(text="Property neg:",
                 #               alignment= nk.TextAlign.TEXT_LEFT);
@@ -641,7 +639,7 @@ def overview(nuklear):
                 with nk.LayoutRow(ctx=nuklear.ctx,
                                   layout_format=nk.LayoutFormat.STATIC,
                                   height=25.0,
-                                  ratio=[120.0, 150.0]) as lr:
+                                  ratio=[120.0, 150.0]):
 
                     # per-field edit buffers, kept as Python strings across frames
                     global text
@@ -838,7 +836,7 @@ def overview(nuklear):
                 with nk.LayoutRow(ctx=nuklear.ctx,
                                   layout_format=nk.LayoutFormat.DYNAMIC,
                                   height=30.0,
-                                  ratio=[0.2, 0.6, 0.2]) as lr:
+                                  ratio=[0.2, 0.6, 0.2]):
 
                     nuklear.button_label(title="button")
                     nuklear.button_label(title="button")
@@ -852,7 +850,7 @@ def overview(nuklear):
                 with nk.LayoutRow(ctx=nuklear.ctx,
                                   layout_format=nk.LayoutFormat.STATIC,
                                   height=30.0,
-                                  ratio=[100.0, 200.0, 50.0]) as lr:
+                                  ratio=[100.0, 200.0, 50.0]):
 
                     nuklear.button_label(title="button")
                     nuklear.button_label(title="button")

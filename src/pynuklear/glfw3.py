@@ -21,8 +21,6 @@
 
 import ctypes
 import OpenGL.GL as gl
-import glfw
-import pynuklear.nuklear as nk
 from pynuklear import _nuklearc as _nk
 
 

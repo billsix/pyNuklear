@@ -25,6 +25,9 @@ import os
 import re
 import sys
 
+import clang.cindex as ci
+from clang.cindex import CursorKind, StorageClass, TypeKind
+
 _RESERVED = set(dir(builtins))
 
 
@@ -33,8 +36,6 @@ def pyname(name):
     transpiler emits as calls (a C var `len` would shadow `len()`)."""
     return name + "_" if (keyword.iskeyword(name) or name in _RESERVED) else name
 
-import clang.cindex as ci
-from clang.cindex import CursorKind, StorageClass, TypeKind
 
 # ---- C nk_* name -> Python mapping -----------------------------------------
 # Most calls map nk_foo(ctx, args...) -> nuklear.foo(args...) (ctx dropped).

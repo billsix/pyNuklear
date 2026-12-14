@@ -44,3 +44,8 @@ sdist.include = ["csrc/nuklear_ext_generated.inc"]
 
 [tool.scikit-build.wheel.packages]
 pynuklear = "src/pynuklear"
+
+[tool.ruff.lint.per-file-ignores]
+# A package __init__ re-exports its module's names on purpose: `import pynuklear`
+# is the public API, and `pynuklear.demo.glfw_opengl3` exposes `demo()`.
+"__init__.py" = ["F403"]
