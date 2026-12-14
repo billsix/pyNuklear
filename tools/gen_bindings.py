@@ -23,6 +23,7 @@ curated overrides hand-written in ``nuklear_ext.cpp`` (see OVERRIDES below).
 Run ``python tools/gen_bindings.py`` (or ``make generate``); ``make
 check-generated`` asserts the output is up to date.
 """
+
 import os
 import sys
 
@@ -35,17 +36,24 @@ HEADER = os.path.join(ROOT, "contrib", "nuklear", "nuklear.h")
 OUT = os.path.join(ROOT, "csrc", "nuklear_ext_generated.inc")
 
 NK_DEFS = [
-    "NK_INCLUDE_FIXED_TYPES", "NK_INCLUDE_STANDARD_IO",
-    "NK_INCLUDE_STANDARD_VARARGS", "NK_INCLUDE_DEFAULT_ALLOCATOR",
-    "NK_INCLUDE_VERTEX_BUFFER_OUTPUT", "NK_INCLUDE_FONT_BAKING",
+    "NK_INCLUDE_FIXED_TYPES",
+    "NK_INCLUDE_STANDARD_IO",
+    "NK_INCLUDE_STANDARD_VARARGS",
+    "NK_INCLUDE_DEFAULT_ALLOCATOR",
+    "NK_INCLUDE_VERTEX_BUFFER_OUTPUT",
+    "NK_INCLUDE_FONT_BAKING",
     "NK_INCLUDE_DEFAULT_FONT",
 ]
 
 # Value structs we bind as nb::class_ in nuklear_ext.cpp.  Four of them collide
 # with same-named Nuklear constructor functions, so we use aliases everywhere.
 STRUCT_ALIAS = {
-    "nk_color": "NkColor", "nk_colorf": "NkColorf", "nk_vec2": "NkVec2",
-    "nk_vec2i": "NkVec2i", "nk_rect": "NkRect", "nk_recti": "NkRecti",
+    "nk_color": "NkColor",
+    "nk_colorf": "NkColorf",
+    "nk_vec2": "NkVec2",
+    "nk_vec2i": "NkVec2i",
+    "nk_rect": "NkRect",
+    "nk_recti": "NkRecti",
     "nk_scroll": "NkScroll",
 }
 
@@ -53,19 +61,35 @@ STRUCT_ALIAS = {
 # here (they all have pointer/vector params so they would be skipped anyway,
 # but listing them keeps the contract explicit and guards against drift).
 OVERRIDES = {
-    "nk_layout_row", "nk_tree_state_push", "nk_checkbox_label",
-    "nk_selectable_label", "nk_slider_float", "nk_slider_int", "nk_progress",
-    "nk_property_int", "nk_property_float", "nk_edit_string", "nk_combo",
+    "nk_layout_row",
+    "nk_tree_state_push",
+    "nk_checkbox_label",
+    "nk_selectable_label",
+    "nk_slider_float",
+    "nk_slider_int",
+    "nk_progress",
+    "nk_property_int",
+    "nk_property_float",
+    "nk_edit_string",
+    "nk_combo",
     "nk_labelf",
 }
 
 SCALAR_CPP = {
-    TypeKind.INT: "int", TypeKind.UINT: "unsigned", TypeKind.SHORT: "short",
-    TypeKind.USHORT: "unsigned short", TypeKind.LONG: "long",
-    TypeKind.ULONG: "unsigned long", TypeKind.LONGLONG: "long long",
-    TypeKind.ULONGLONG: "unsigned long long", TypeKind.FLOAT: "float",
-    TypeKind.DOUBLE: "double", TypeKind.CHAR_S: "char", TypeKind.SCHAR: "signed char",
-    TypeKind.UCHAR: "unsigned char", TypeKind.BOOL: "bool",
+    TypeKind.INT: "int",
+    TypeKind.UINT: "unsigned",
+    TypeKind.SHORT: "short",
+    TypeKind.USHORT: "unsigned short",
+    TypeKind.LONG: "long",
+    TypeKind.ULONG: "unsigned long",
+    TypeKind.LONGLONG: "long long",
+    TypeKind.ULONGLONG: "unsigned long long",
+    TypeKind.FLOAT: "float",
+    TypeKind.DOUBLE: "double",
+    TypeKind.CHAR_S: "char",
+    TypeKind.SCHAR: "signed char",
+    TypeKind.UCHAR: "unsigned char",
+    TypeKind.BOOL: "bool",
 }
 
 
@@ -98,7 +122,10 @@ def describe(t):
         # (output buffers) and `nk_byte*`/`unsigned char*` are NOT auto-bound --
         # writing into a Python str's buffer would be unsafe, and byte buffers
         # aren't strings. Those functions fall through to skip/override.
-        if pc.kind in (TypeKind.CHAR_S, TypeKind.SCHAR) and pointee.is_const_qualified():
+        if (
+            pc.kind in (TypeKind.CHAR_S, TypeKind.SCHAR)
+            and pointee.is_const_qualified()
+        ):
             return "const char *", None
         decl = pointee.get_declaration()
         if decl is not None and decl.spelling == "nk_context":
@@ -170,7 +197,9 @@ def main():
                 ci.Config.set_library_file(cand)
                 break
     index = ci.Index.create()
-    args = ["-x", "c", "-I", os.path.dirname(HEADER)] + ["-D" + d for d in NK_DEFS]
+    args = ["-x", "c", "-I", os.path.dirname(HEADER)] + [
+        "-D" + d for d in NK_DEFS
+    ]
     tu = index.parse(HEADER, args=args)
 
     lines, skipped = {}, 0
@@ -183,7 +212,9 @@ def main():
         if out is None:
             skipped += 1
             continue
-        lines[c.spelling] = out  # dedup by name (last decl wins; identical anyway)
+        lines[c.spelling] = (
+            out  # dedup by name (last decl wins; identical anyway)
+        )
 
     body = "\n".join(lines[n] for n in sorted(lines))
     text = (
@@ -195,8 +226,10 @@ def main():
     ) % (len(lines), body)
     with open(OUT, "w") as f:
         f.write(text)
-    print("wrote %s: %d auto-bound functions (%d skipped)"
-          % (os.path.relpath(OUT, ROOT), len(lines), skipped))
+    print(
+        "wrote %s: %d auto-bound functions (%d skipped)"
+        % (os.path.relpath(OUT, ROOT), len(lines), skipped)
+    )
 
 
 if __name__ == "__main__":

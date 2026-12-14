@@ -26,7 +26,7 @@
 # ctypes -- it simply calls the nanobind-bound functions in `_nuklearc`.
 
 import inspect
-from enum import Enum, IntEnum
+from enum import IntEnum
 
 from pynuklear import _nuklearc as _nk
 
@@ -251,9 +251,22 @@ class EditFlags(IntEnum):
 
 class EditTypes(IntEnum):
     SIMPLE = EditFlags.ALWAYS_INSERT_MODE
-    FIELD = SIMPLE.value | EditFlags.SELECTABLE.value | EditFlags.CLIPBOARD.value
-    BOX = EditFlags.ALWAYS_INSERT_MODE.value | EditFlags.SELECTABLE.value | EditFlags.MULTILINE.value | EditFlags.ALLOW_TAB.value | EditFlags.CLIPBOARD.value
-    EDITOR = EditFlags.SELECTABLE.value | EditFlags.MULTILINE.value | EditFlags.ALLOW_TAB.value | EditFlags.CLIPBOARD.value
+    FIELD = (
+        SIMPLE.value | EditFlags.SELECTABLE.value | EditFlags.CLIPBOARD.value
+    )
+    BOX = (
+        EditFlags.ALWAYS_INSERT_MODE.value
+        | EditFlags.SELECTABLE.value
+        | EditFlags.MULTILINE.value
+        | EditFlags.ALLOW_TAB.value
+        | EditFlags.CLIPBOARD.value
+    )
+    EDITOR = (
+        EditFlags.SELECTABLE.value
+        | EditFlags.MULTILINE.value
+        | EditFlags.ALLOW_TAB.value
+        | EditFlags.CLIPBOARD.value
+    )
 
 
 class EditEvents(IntEnum):
@@ -399,7 +412,12 @@ class PanelType(IntEnum):
 
 
 class PanelSet(IntEnum):
-    NONBLOCK = PanelType.CONTEXTUAL.value | PanelType.COMBO.value | PanelType.MENU.value | PanelType.TOOLTIP.value
+    NONBLOCK = (
+        PanelType.CONTEXTUAL.value
+        | PanelType.COMBO.value
+        | PanelType.MENU.value
+        | PanelType.TOOLTIP.value
+    )
     POPUP = NONBLOCK | PanelType.POPUP.value
     SUB = POPUP | PanelType.GROUP.value
 
@@ -463,12 +481,16 @@ class NuklearContext:
 # --- Context ---------------------------------------------------------------
 def _clear(self):
     _nk.nk_clear(self.ctx)
+
+
 NuklearContext.clear = _clear
 
 
 # --- Window ----------------------------------------------------------------
 def _begin(self, title, bounds, flags):
     return _nk.nk_begin(self.ctx, title, bounds, flags)
+
+
 NuklearContext.begin = _begin
 
 
@@ -476,148 +498,198 @@ NuklearContext.begin = _begin
 # a unique string "name" so that nuklear can identify it
 def _begin_titled(self, name, title, bounds, flags):
     return _nk.nk_begin_titled(self.ctx, name, title, bounds, flags)
+
+
 NuklearContext.begin_titled = _begin_titled
 
 
 def _end(self):
     _nk.nk_end(self.ctx)
+
+
 NuklearContext.end = _end
 
 
 def _item_is_any_active(self):
-    '''returns if any window or widgets is currently hovered or active'''
+    """returns if any window or widgets is currently hovered or active"""
     return _nk.nk_item_is_any_active(self.ctx)
+
+
 NuklearContext.item_is_any_active = _item_is_any_active
 
 
 def _window_show(self, name, show_state):
     _nk.nk_window_show(self.ctx, name, show_state)
+
+
 NuklearContext.window_show = _window_show
 
 
 # --- Layout ----------------------------------------------------------------
 def _layout_widget_bounds(self):
     return _nk.nk_layout_widget_bounds(self.ctx)
+
+
 NuklearContext.layout_widget_bounds = _layout_widget_bounds
 
 
 def _layout_row_dynamic(self, height, columns):
     _nk.nk_layout_row_dynamic(self.ctx, height, columns)
+
+
 NuklearContext.layout_row_dynamic = _layout_row_dynamic
 
 
 def _layout_row_static(self, height, item_width, columns):
     _nk.nk_layout_row_static(self.ctx, height, item_width, columns)
+
+
 NuklearContext.layout_row_static = _layout_row_static
 
 
 def _layout_row_begin(self, format, row_height, columns):
     _nk.nk_layout_row_begin(self.ctx, format.value, row_height, columns)
+
+
 NuklearContext.layout_row_begin = _layout_row_begin
 
 
 def _layout_row_push(self, ratio_or_width):
     _nk.nk_layout_row_push(self.ctx, ratio_or_width)
+
+
 NuklearContext.layout_row_push = _layout_row_push
 
 
 # --- Group -----------------------------------------------------------------
 def _group_begin(self, title, flags):
     return _nk.nk_group_begin(self.ctx, title, flags.value)
+
+
 NuklearContext.group_begin = _group_begin
 
 
 def _group_end(self):
     return _nk.nk_group_end(self.ctx)
+
+
 NuklearContext.group_end = _group_end
 
 
 # --- Tree ------------------------------------------------------------------
 # The widget-id hash is the caller's source location (filename + line number).
 def __tree_push__(ctx, theType, title, state):
-    (filename, line_number,
-     function_name, lines, index) = callerFrameInfo()
-    return _nk.nk_tree_push_hashed(ctx, theType, title, state,
-                                   filename, len(filename), line_number)
+    (filename, line_number, function_name, lines, index) = callerFrameInfo()
+    return _nk.nk_tree_push_hashed(
+        ctx, theType, title, state, filename, len(filename), line_number
+    )
 
 
 def _tree_push(self, theType, title, state):
     return __tree_push__(self.ctx, theType.value, title, state.value)
+
+
 NuklearContext.tree_push = _tree_push
 
 
 def __tree_push_id__(ctx, theType, title, state, id):
-    (filename, line_number,
-     function_name, lines, index) = callerFrameInfo()
-    return _nk.nk_tree_push_hashed(ctx, theType, title, state,
-                                   filename, len(filename), id)
+    (filename, line_number, function_name, lines, index) = callerFrameInfo()
+    return _nk.nk_tree_push_hashed(
+        ctx, theType, title, state, filename, len(filename), id
+    )
 
 
 def _tree_push_id(self, theType, title, state, id):
     return __tree_push_id__(self.ctx, theType, title, state, id)
+
+
 NuklearContext.tree_push_id = _tree_push_id
 
 
 def _tree_pop(self):
     _nk.nk_tree_pop(self.ctx)
+
+
 NuklearContext.tree_pop = _tree_pop
 
 
 def _tree_state_push(self, tree_type, title, state):
     # returns (ret, new_state_value)
     return _nk.nk_tree_state_push(self.ctx, tree_type.value, title, state.value)
+
+
 NuklearContext.tree_state_push = _tree_state_push
 
 
 # --- Menu ------------------------------------------------------------------
 def _menubar_begin(self):
     _nk.nk_menubar_begin(self.ctx)
+
+
 NuklearContext.menubar_begin = _menubar_begin
 
 
 def _menubar_end(self):
     _nk.nk_menubar_end(self.ctx)
+
+
 NuklearContext.menubar_end = _menubar_end
 
 
 def _menu_begin_label(self, text, align, size):
     return _nk.nk_menu_begin_label(self.ctx, text, align.value, size)
+
+
 NuklearContext.menu_begin_label = _menu_begin_label
 
 
 def _menu_item_label(self, label, align):
     return _nk.nk_menu_item_label(self.ctx, label, align.value)
+
+
 NuklearContext.menu_item_label = _menu_item_label
 
 
 def _menu_end(self):
     _nk.nk_menu_end(self.ctx)
+
+
 NuklearContext.menu_end = _menu_end
 
 
 # --- Labels / text ---------------------------------------------------------
 def _label(self, text, alignment):
     _nk.nk_label(self.ctx, text, alignment.value)
+
+
 NuklearContext.label = _label
 
 
 def _label_colored(self, text, align, color):
     _nk.nk_label_colored(self.ctx, text, align.value, color)
+
+
 NuklearContext.label_colored = _label_colored
 
 
 def _label_wrap(self, text):
     _nk.nk_label_wrap(self.ctx, text)
+
+
 NuklearContext.label_wrap = _label_wrap
 
 
 def _text(self, text, length, alignment):
     _nk.nk_text(self.ctx, text, length, alignment.value)
+
+
 NuklearContext.text = _text
 
 
 def _get_text_width(self, s):
     return _nk.nkWrapper_get_text_width(self.ctx, s)
+
+
 NuklearContext.get_text_width = _get_text_width
 
 
@@ -627,26 +699,38 @@ def _button_label(self, title, active=False):
         return _nk.nk_button_label(self.ctx, title)
     else:
         return _nk.nkWrapper_button_label_active(self.ctx, title)
+
+
 NuklearContext.button_label = _button_label
 
 
 def _button_color(self, color):
     return _nk.nk_button_color(self.ctx, color)
+
+
 NuklearContext.button_color = _button_color
 
 
 def _button_symbol(self, symbol):
     return _nk.nk_button_symbol(self.ctx, symbol.value)
+
+
 NuklearContext.button_symbol = _button_symbol
 
 
 def _button_symbol_label(self, symbol, label, align):
-    return _nk.nk_button_symbol_label(self.ctx, symbol.value, label, align.value)
+    return _nk.nk_button_symbol_label(
+        self.ctx, symbol.value, label, align.value
+    )
+
+
 NuklearContext.button_symbol_label = _button_symbol_label
 
 
 def _button_set_behavior(self, behavior):
     _nk.nk_button_set_behavior(self.ctx, behavior.value)
+
+
 NuklearContext.button_set_behavior = _button_set_behavior
 
 
@@ -654,58 +738,88 @@ NuklearContext.button_set_behavior = _button_set_behavior
 def _checkbox_label(self, text, active):
     # returns (wasModified, active)
     return _nk.nk_checkbox_label(self.ctx, text, active)
+
+
 NuklearContext.checkbox_label = _checkbox_label
 
 
 def _option_label(self, label, active):
     return _nk.nk_option_label(self.ctx, label, active)
+
+
 NuklearContext.option_label = _option_label
 
 
 def _selectable_label(self, label, align, value):
     # returns (wasModified, value)
     return _nk.nk_selectable_label(self.ctx, label, align.value, value)
+
+
 NuklearContext.selectable_label = _selectable_label
 
 
 # --- Sliders / progress / properties ---------------------------------------
 def _slider_float(self, minV, value, maxV, step):
     return _nk.nk_slider_float(self.ctx, minV, value, maxV, step)
+
+
 NuklearContext.slider_float = _slider_float
 
 
 def _slider_int(self, minV, value, maxV, step):
     return _nk.nk_slider_int(self.ctx, minV, value, maxV, step)
+
+
 NuklearContext.slider_int = _slider_int
 
 
 def _slide_int(self, minV, value, maxV, step):
     return _nk.nk_slide_int(self.ctx, minV, value, maxV, step)
+
+
 NuklearContext.slide_int = _slide_int
 
 
 def _progress(self, cur, max, is_modifyable):
     return _nk.nk_progress(self.ctx, cur, max, is_modifyable.value)
+
+
 NuklearContext.progress = _progress
 
 
 def _property_int(self, name, minV, val, maxV, step, inc_per_pixel):
-    return _nk.nk_property_int(self.ctx, name, minV, val, maxV, step, inc_per_pixel)
+    return _nk.nk_property_int(
+        self.ctx, name, minV, val, maxV, step, inc_per_pixel
+    )
+
+
 NuklearContext.property_int = _property_int
 
 
 def _property_float(self, name, minV, val, maxV, step, inc_per_pixel):
-    return _nk.nk_property_float(self.ctx, name, minV, val, maxV, step, inc_per_pixel)
+    return _nk.nk_property_float(
+        self.ctx, name, minV, val, maxV, step, inc_per_pixel
+    )
+
+
 NuklearContext.property_float = _property_float
 
 
 def _propertyi(self, name, minVal, val, maxVal, step, inc_per_pixel):
-    return _nk.nk_propertyi(self.ctx, name, minVal, val, maxVal, step, inc_per_pixel)
+    return _nk.nk_propertyi(
+        self.ctx, name, minVal, val, maxVal, step, inc_per_pixel
+    )
+
+
 NuklearContext.propertyi = _propertyi
 
 
 def _propertyf(self, name, minVal, val, maxVal, step, inc_per_pixel):
-    return _nk.nk_propertyf(self.ctx, name, minVal, val, maxVal, step, inc_per_pixel)
+    return _nk.nk_propertyf(
+        self.ctx, name, minVal, val, maxVal, step, inc_per_pixel
+    )
+
+
 NuklearContext.propertyf = _propertyf
 
 
@@ -717,165 +831,230 @@ def _edit_string(self, flags, memory, length, maxV, filterF):
     # coerce to the underlying int either way.
     while hasattr(flags, "value"):
         flags = flags.value
-    text = memory.decode() if isinstance(memory, (bytes, bytearray)) else str(memory)
+    text = (
+        memory.decode()
+        if isinstance(memory, (bytes, bytearray))
+        else str(memory)
+    )
     return _nk.nk_edit_string(self.ctx, int(flags), text, maxV, filterF)
+
+
 NuklearContext.edit_string = _edit_string
 
 
 # --- Combo -----------------------------------------------------------------
 def _combo(self, items, selected, item_height, size):
     return _nk.nk_combo(self.ctx, list(items), selected, item_height, size)
+
+
 NuklearContext.combo = _combo
 
 
 def _combo_begin_color(self, color, size):
     return _nk.nk_combo_begin_color(self.ctx, color, size)
+
+
 NuklearContext.combo_begin_color = _combo_begin_color
 
 
 def _combo_end(self):
     return _nk.nk_combo_end(self.ctx)
+
+
 NuklearContext.combo_end = _combo_end
 
 
 # --- Contextual ------------------------------------------------------------
 def _contextual_begin(self, flags, size, triggerBounds):
     return _nk.nk_contextual_begin(self.ctx, flags, size, triggerBounds)
+
+
 NuklearContext.contextual_begin = _contextual_begin
 
 
 def _contextual_item_label(self, text, align):
     return _nk.nk_contextual_item_label(self.ctx, text, align.value)
+
+
 NuklearContext.contextual_item_label = _contextual_item_label
 
 
 def _contextual_end(self):
     return _nk.nk_contextual_end(self.ctx)
+
+
 NuklearContext.contextual_end = _contextual_end
 
 
 # --- Tooltip / popup -------------------------------------------------------
 def _tooltip(self, text):
     _nk.nk_tooltip(self.ctx, text)
+
+
 NuklearContext.tooltip = _tooltip
 
 
 def _popup_begin(self, theType, title, flags, rect):
     return _nk.nk_popup_begin(self.ctx, theType.value, title, flags.value, rect)
+
+
 NuklearContext.popup_begin = _popup_begin
 
 
 def _popup_end(self):
     return _nk.nk_popup_end(self.ctx)
+
+
 NuklearContext.popup_end = _popup_end
 
 
 # --- Chart -----------------------------------------------------------------
 def _chart_begin(self, chart_type, count, minV, maxV):
     return _nk.nk_chart_begin(self.ctx, chart_type.value, count, minV, maxV)
+
+
 NuklearContext.chart_begin = _chart_begin
 
 
 def _chart_add_slot(self, chart_type, count, minV, maxV):
     _nk.nk_chart_add_slot(self.ctx, chart_type.value, count, minV, maxV)
+
+
 NuklearContext.chart_add_slot = _chart_add_slot
 
 
 def _chart_push(self, value):
     return _nk.nk_chart_push(self.ctx, value)
+
+
 NuklearContext.chart_push = _chart_push
 
 
 def _chart_push_slot(self, val, slot):
     return _nk.nk_chart_push_slot(self.ctx, val, slot)
+
+
 NuklearContext.chart_push_slot = _chart_push_slot
 
 
 def _chart_end(self):
     return _nk.nk_chart_end(self.ctx)
+
+
 NuklearContext.chart_end = _chart_end
 
 
 # --- Color -----------------------------------------------------------------
 def _color_picker(self, color, format):
     return _nk.nk_color_picker(self.ctx, color, format.value)
+
+
 NuklearContext.color_picker = _color_picker
 
 
 def _rgb_cf(self, colorf):
     return _nk.nk_rgb_cf(colorf)
+
+
 NuklearContext.rgb_cf = _rgb_cf
 
 
 # --- Widget bounds ---------------------------------------------------------
 def _widget_bounds(self):
     return _nk.nk_widget_bounds(self.ctx)
+
+
 NuklearContext.widget_bounds = _widget_bounds
 
 
 def _widget_width(self):
     return _nk.nk_widget_width(self.ctx)
+
+
 NuklearContext.widget_width = _widget_width
 
 
 # --- Style stack pops ------------------------------------------------------
 def _style_pop_color(self):
     return _nk.nk_style_pop_color(self.ctx)
+
+
 NuklearContext.style_pop_color = _style_pop_color
 
 
 def _style_pop_flags(self):
     return _nk.nk_style_pop_flags(self.ctx)
+
+
 NuklearContext.style_pop_flags = _style_pop_flags
 
 
 def _style_pop_float(self):
     return _nk.nk_style_pop_float(self.ctx)
+
+
 NuklearContext.style_pop_float = _style_pop_float
 
 
 def _style_pop_font(self):
     return _nk.nk_style_pop_font(self.ctx)
+
+
 NuklearContext.style_pop_font = _style_pop_font
 
 
 def _style_pop_vec2(self):
     return _nk.nk_style_pop_vec2(self.ctx)
+
+
 NuklearContext.style_pop_vec2 = _style_pop_vec2
 
 
 def _style_pop_style_item(self):
     return _nk.nk_style_pop_style_item(self.ctx)
+
+
 NuklearContext.style_pop_style_item = _style_pop_style_item
 
 
 # --- nkWrapper_* shims -----------------------------------------------------
 def _set_style_window_header_align(self, header_align):
-    _nk.nkWrapper_context_set_style_window_header_align(self.ctx, header_align.value)
+    _nk.nkWrapper_context_set_style_window_header_align(
+        self.ctx, header_align.value
+    )
+
+
 NuklearContext.set_style_window_header_align = _set_style_window_header_align
 
 
 def _input_is_mouse_hovering_rect(self, bounds):
     return _nk.nkWrapper_input_is_mouse_hovering_rect(self.ctx, bounds)
+
+
 NuklearContext.input_is_mouse_hovering_rect = _input_is_mouse_hovering_rect
 
 
 def _style_push_window_spacing(self, vec2):
     return _nk.nkWrapper_style_push_window_spacing(self.ctx, vec2)
+
+
 NuklearContext.style_push_window_spacing = _style_push_window_spacing
 
 
 def _style_push_button_rounding(self, f):
     return _nk.nkWrapper_style_push_button_rounding(self.ctx, f)
+
+
 NuklearContext.style_push_button_rounding = _style_push_button_rounding
 
 
 # --- Layout-row context manager (protects the ratio list across the call) ---
-class LayoutRow():
+class LayoutRow:
     def __init__(self, ctx, layout_format, height, ratio):
         self.ctx = ctx
-        _nk.nk_layout_row(self.ctx, layout_format.value, height,
-                          [float(r) for r in ratio])
+        _nk.nk_layout_row(
+            self.ctx, layout_format.value, height, [float(r) for r in ratio]
+        )
 
     def __enter__(self):
         pass

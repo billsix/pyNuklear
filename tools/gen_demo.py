@@ -18,6 +18,7 @@ Python.  A coverage report is printed to stderr.
 
 Usage:  python tools/gen_demo.py <example.c> <function_name> [-o out.py]
 """
+
 import argparse
 import builtins
 import keyword
@@ -25,42 +26,67 @@ import os
 import re
 import sys
 
+import clang.cindex as ci
+from clang.cindex import CursorKind, StorageClass, TypeKind
+
 _RESERVED = set(dir(builtins))
 
 
 def pyname(name):
     """Avoid colliding with Python keywords (a C var `in`) or builtins the
     transpiler emits as calls (a C var `len` would shadow `len()`)."""
-    return name + "_" if (keyword.iskeyword(name) or name in _RESERVED) else name
+    return (
+        name + "_" if (keyword.iskeyword(name) or name in _RESERVED) else name
+    )
 
-import clang.cindex as ci
-from clang.cindex import CursorKind, StorageClass, TypeKind
 
 # ---- C nk_* name -> Python mapping -----------------------------------------
 # Most calls map nk_foo(ctx, args...) -> nuklear.foo(args...) (ctx dropped).
 # A few constructors map onto the re-exported struct types / module helpers.
 STRUCT_CTORS = {
-    "nk_rect": "nk.Rect", "nk_recti": "nk.Recti", "nk_vec2": "nk.Vec2",
-    "nk_vec2i": "nk.Vec2i", "nk_rgb": "nk.Color", "nk_rgba": "nk.Color",
+    "nk_rect": "nk.Rect",
+    "nk_recti": "nk.Recti",
+    "nk_vec2": "nk.Vec2",
+    "nk_vec2i": "nk.Vec2i",
+    "nk_rgb": "nk.Color",
+    "nk_rgba": "nk.Color",
 }
 # Record tag -> Python struct type, for modelling `static struct nk_color c = {…}`
 # locals as a persisted instance (fields are def_rw / mutable in the bindings).
 STRUCT_TYPE_MAP = {
-    "nk_color": "nk.Color", "nk_colorf": "nk.ColorF", "nk_vec2": "nk.Vec2",
-    "nk_vec2i": "nk.Vec2i", "nk_rect": "nk.Rect", "nk_recti": "nk.Recti",
+    "nk_color": "nk.Color",
+    "nk_colorf": "nk.ColorF",
+    "nk_vec2": "nk.Vec2",
+    "nk_vec2i": "nk.Vec2i",
+    "nk_rect": "nk.Rect",
+    "nk_recti": "nk.Recti",
 }
 # <limits.h>/<float.h> macros expand to an INTEGER_LITERAL whose *source text* is
 # still the macro name -- map the common ones to their value.
 C_LIMITS = {
-    "INT_MAX": "2147483647", "INT_MIN": "(-2147483648)", "UINT_MAX": "4294967295",
-    "SHRT_MAX": "32767", "SHRT_MIN": "(-32768)", "USHRT_MAX": "65535",
-    "CHAR_MAX": "127", "CHAR_MIN": "(-128)", "UCHAR_MAX": "255",
+    "INT_MAX": "2147483647",
+    "INT_MIN": "(-2147483648)",
+    "UINT_MAX": "4294967295",
+    "SHRT_MAX": "32767",
+    "SHRT_MIN": "(-32768)",
+    "USHRT_MAX": "65535",
+    "CHAR_MAX": "127",
+    "CHAR_MIN": "(-128)",
+    "UCHAR_MAX": "255",
     "LONG_MAX": "9223372036854775807",
 }
 # C library calls we can render directly.
-LIBC = {"fabs": "abs", "abs": "abs", "sqrt": "math.sqrt", "sin": "math.sin",
-        "cos": "math.cos", "pow": "pow", "strlen": "len",
-        "atof": "float", "atoi": "int"}
+LIBC = {
+    "fabs": "abs",
+    "abs": "abs",
+    "sqrt": "math.sqrt",
+    "sin": "math.sin",
+    "cos": "math.cos",
+    "pow": "pow",
+    "strlen": "len",
+    "atof": "float",
+    "atoi": "int",
+}
 
 # Out-parameter widgets: in C they return a "changed" flag and write the new value
 # through a pointer arg; pyNuklear's wrappers return a tuple (or just the value)
@@ -70,13 +96,17 @@ LIBC = {"fabs": "abs", "abs": "abs", "sqrt": "math.sqrt", "sin": "math.sin",
 #   C:  nk_checkbox_label(ctx, "x", &v)
 #   py: (_changed, v) = nuklear.checkbox_label("x", v)
 OUTPARAM = {
-    "nk_checkbox_label":   {"out": 2, "method": "checkbox_label",   "ret": "tuple"},
-    "nk_selectable_label": {"out": 3, "method": "selectable_label", "ret": "tuple"},
-    "nk_slider_int":       {"out": 2, "method": "slider_int",       "ret": "tuple"},
-    "nk_slider_float":     {"out": 2, "method": "slider_float",     "ret": "tuple"},
-    "nk_progress":         {"out": 1, "method": "progress",         "ret": "tuple"},
-    "nk_property_int":     {"out": 3, "method": "property_int",     "ret": "value"},
-    "nk_property_float":   {"out": 3, "method": "property_float",   "ret": "value"},
+    "nk_checkbox_label": {"out": 2, "method": "checkbox_label", "ret": "tuple"},
+    "nk_selectable_label": {
+        "out": 3,
+        "method": "selectable_label",
+        "ret": "tuple",
+    },
+    "nk_slider_int": {"out": 2, "method": "slider_int", "ret": "tuple"},
+    "nk_slider_float": {"out": 2, "method": "slider_float", "ret": "tuple"},
+    "nk_progress": {"out": 1, "method": "progress", "ret": "tuple"},
+    "nk_property_int": {"out": 3, "method": "property_int", "ret": "value"},
+    "nk_property_float": {"out": 3, "method": "property_float", "ret": "value"},
 }
 
 
@@ -125,7 +155,9 @@ class Transpiler:
     # -- source helpers --
     def text(self, node):
         e = node.extent
-        return self.src[e.start.offset:e.end.offset].decode("utf-8", "replace")
+        return self.src[e.start.offset : e.end.offset].decode(
+            "utf-8", "replace"
+        )
 
     def emit(self, indent, line):
         self.out.append("    " * indent + line)
@@ -160,15 +192,22 @@ class Transpiler:
                 if depth == 0:
                     break
             j += 1
-        parts = self._split_args(raw[i + 1:j])
+        parts = self._split_args(raw[i + 1 : j])
         if name == "nk_tree_push" and len(parts) == 4:
             _ctx, ty, title, state = parts
             return "nuklear.tree_push(%s, %s, %s)" % (
-                self._enum(ty), title.strip(), self._enum(state))
+                self._enum(ty),
+                title.strip(),
+                self._enum(state),
+            )
         if name == "nk_tree_push_id" and len(parts) == 5:
             _ctx, ty, title, state, idn = parts
             return "nuklear.tree_push_id(%s, %s, %s, %s)" % (
-                self._enum(ty), title.strip(), self._enum(state), idn.strip())
+                self._enum(ty),
+                title.strip(),
+                self._enum(state),
+                idn.strip(),
+            )
         raise Unsupported("tree_push arity")
 
     @staticmethod
@@ -203,7 +242,7 @@ class Transpiler:
         c_text = c_text.strip()
         sym = self.consts.get(c_text)
         if sym:
-            return sym[:-len(".value")] if sym.endswith(".value") else sym
+            return sym[: -len(".value")] if sym.endswith(".value") else sym
         raise Unsupported("enum " + c_text)
 
     # -- expression rendering (returns a Python expression string) --
@@ -259,19 +298,24 @@ class Transpiler:
                 # a valid enum constant not in the symbolic map -> its int value;
                 # an UNRESOLVED NK_* (a newer upstream symbol absent from the
                 # vendored nuklear.h) must be flagged, never emitted bare/empty.
-                if ref is not None and ref.kind == CursorKind.ENUM_CONSTANT_DECL:
+                if (
+                    ref is not None
+                    and ref.kind == CursorKind.ENUM_CONSTANT_DECL
+                ):
                     return str(ref.enum_value)
                 raise Unsupported("unresolved %s" % nm)
             if nm in ("nk_true", "true"):
                 return "1"
             if nm in ("nk_false", "false"):
                 return "0"
-            sk = self._static_key(node)  # precise: via the referenced decl's USR
+            sk = self._static_key(
+                node
+            )  # precise: via the referenced decl's USR
             if sk is not None:
                 return self._static_ref(sk)
             # text-edit filter functions are integer ids in pyNuklear
             if nm.startswith("nk_filter_"):
-                return "nk." + nm[len("nk_"):]
+                return "nk." + nm[len("nk_") :]
             # A bare `ctx` reference (e.g. `ctx->style.window…`) has no Python
             # equivalent -- pyNuklear exposes no general style-field API, and the
             # wrapper object is `nuklear`, not `ctx`. Flag rather than emit a line
@@ -288,11 +332,17 @@ class Transpiler:
                 # A file-level global/static (e.g. node_editor's `nodeEditor`
                 # struct) has no transpiled Python equivalent -> flag it.
                 sp = ref.semantic_parent
-                if ref.kind == CursorKind.VAR_DECL and sp is not None \
-                        and sp.kind == CursorKind.TRANSLATION_UNIT:
+                if (
+                    ref.kind == CursorKind.VAR_DECL
+                    and sp is not None
+                    and sp.kind == CursorKind.TRANSLATION_UNIT
+                ):
                     raise Unsupported("global var %s" % nm)
             return pyname(nm)
-        if k == CursorKind.BINARY_OPERATOR or k == CursorKind.COMPOUND_ASSIGNMENT_OPERATOR:
+        if (
+            k == CursorKind.BINARY_OPERATOR
+            or k == CursorKind.COMPOUND_ASSIGNMENT_OPERATOR
+        ):
             ch = list(node.get_children())
             op = self._binop(node, ch)
             lhs, rhs = self.expr(ch[0]), self.expr(ch[1])
@@ -301,7 +351,9 @@ class Transpiler:
                 op = "//"
             # Pointer identity comparison (`current != &b`) -> `is`/`is not`
             # (our pointers/boxes are lists; `==` would compare contents).
-            if op in ("==", "!=") and (self._is_box(ch[0]) or self._is_box(ch[1])):
+            if op in ("==", "!=") and (
+                self._is_box(ch[0]) or self._is_box(ch[1])
+            ):
                 op = "is" if op == "==" else "is not"
             return "%s %s %s" % (lhs, op, rhs)
         if k == CursorKind.UNARY_OPERATOR:
@@ -314,7 +366,11 @@ class Transpiler:
                 return self._narrow(node, ch[-1], self.expr(ch[-1]))
         if k == CursorKind.CONDITIONAL_OPERATOR:
             ch = list(node.get_children())
-            return "(%s if %s else %s)" % (self.expr(ch[1]), self.expr(ch[0]), self.expr(ch[2]))
+            return "(%s if %s else %s)" % (
+                self.expr(ch[1]),
+                self.expr(ch[0]),
+                self.expr(ch[2]),
+            )
         if k == CursorKind.ARRAY_SUBSCRIPT_EXPR:
             ch = list(node.get_children())
             sub = "%s[%s]" % (self.expr(ch[0]), self.expr(ch[1]))
@@ -346,18 +402,22 @@ class Transpiler:
             if raw == "ctx":
                 raise Unsupported("ctx reference")
             p = pyname(raw)
-            if p in self.static_key_by_name:  # bare-text ref -> last decl of name
+            if (
+                p in self.static_key_by_name
+            ):  # bare-text ref -> last decl of name
                 return self._static_ref(self.static_key_by_name[p])
             if p in self.undefined:
                 raise Unsupported("uses undefined %s" % raw)
             if raw.startswith("nk_filter_"):
-                return "nk." + raw[len("nk_"):]
+                return "nk." + raw[len("nk_") :]
             return p
         if re.fullmatch(r"-?\d+", raw):
             return raw
         if re.fullmatch(r"-?\d*\.\d+[fF]?", raw):
             return raw.rstrip("fF")
-        if re.fullmatch(r"'(\\.|[^'])'", raw) or re.fullmatch(r'"(\\.|[^"])*"', raw):
+        if re.fullmatch(r"'(\\.|[^'])'", raw) or re.fullmatch(
+            r'"(\\.|[^"])*"', raw
+        ):
             return raw
         raise Unsupported("atom %r" % raw[:24])
 
@@ -373,9 +433,35 @@ class Transpiler:
         raise Unsupported("constant " + nkname)
 
     ALLOWED_BINOPS = {
-        "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "&", "|",
-        "^", "<<", ">>", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
-        "<<=", ">>=", "and", "or",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "==",
+        "!=",
+        "<",
+        ">",
+        "<=",
+        ">=",
+        "&",
+        "|",
+        "^",
+        "<<",
+        ">>",
+        "=",
+        "+=",
+        "-=",
+        "*=",
+        "/=",
+        "%=",
+        "&=",
+        "|=",
+        "^=",
+        "<<=",
+        ">>=",
+        "and",
+        "or",
     }
 
     def _binop(self, node, ch):
@@ -413,8 +499,10 @@ class Transpiler:
         if pfx == "&":
             inner = self._unwrap(operand)
             # &boxed_static -> its box (a 1-element list)
-            if inner.kind == CursorKind.DECL_REF_EXPR \
-                    and pyname(inner.spelling) in self.static_live:
+            if (
+                inner.kind == CursorKind.DECL_REF_EXPR
+                and pyname(inner.spelling) in self.static_live
+            ):
                 return '_st["%s"]' % pyname(inner.spelling)
             # &arr[i] -> the element in string form (e.g. nk_button_text wants a
             # 1-char string; the ord() char-value form is for arithmetic).
@@ -469,7 +557,11 @@ class Transpiler:
                 # value with a spec-less format), and a mismatch would raise.
                 nspec = len(re.findall(r"%[-+ #0-9.*]*[diouxXeEfFgGcs]", fmt))
                 if fa and nspec == len(fa):
-                    return "nuklear.labelf(%s, %s %% (%s,))" % (align, fmt, ", ".join(fa))
+                    return "nuklear.labelf(%s, %s %% (%s,))" % (
+                        align,
+                        fmt,
+                        ", ".join(fa),
+                    )
                 return "nuklear.labelf(%s, %s)" % (align, fmt)
             raise Unsupported("labelf arity")
         if name == "nk_combo":
@@ -478,7 +570,9 @@ class Transpiler:
             # derives count from the Python list, so drop the count arg.
             rest = args[1:] if args and self._is_ctx(args[0]) else args
             if len(rest) >= 5:
-                keep = [rest[0]] + rest[2:]  # items, selected, item_height, size
+                keep = [rest[0]] + rest[
+                    2:
+                ]  # items, selected, item_height, size
                 return "nuklear.combo(%s)" % self._render_args(keep)
             raise Unsupported("combo arity")
         if name == "nk_layout_row":
@@ -508,11 +602,22 @@ class Transpiler:
         t = node.type
         return "nk_context" in t.spelling
 
-    _INT_KINDS = frozenset([
-        TypeKind.INT, TypeKind.UINT, TypeKind.SHORT, TypeKind.USHORT,
-        TypeKind.LONG, TypeKind.ULONG, TypeKind.LONGLONG, TypeKind.ULONGLONG,
-        TypeKind.CHAR_S, TypeKind.SCHAR, TypeKind.UCHAR, TypeKind.BOOL,
-    ])
+    _INT_KINDS = frozenset(
+        [
+            TypeKind.INT,
+            TypeKind.UINT,
+            TypeKind.SHORT,
+            TypeKind.USHORT,
+            TypeKind.LONG,
+            TypeKind.ULONG,
+            TypeKind.LONGLONG,
+            TypeKind.ULONGLONG,
+            TypeKind.CHAR_S,
+            TypeKind.SCHAR,
+            TypeKind.UCHAR,
+            TypeKind.BOOL,
+        ]
+    )
 
     def _is_int_type(self, t):
         return t.get_canonical().kind in self._INT_KINDS
@@ -521,13 +626,21 @@ class Transpiler:
         """Honor C's implicit float->int narrowing at a conversion node: C
         silently truncates a `100.0f` passed to an `int` param, but nanobind
         rejects a Python float where an int is required. (int->float is fine.)"""
-        if self._is_int_type(outer.type) and inner.type.get_canonical().kind in (
-                TypeKind.FLOAT, TypeKind.DOUBLE):
+        if self._is_int_type(
+            outer.type
+        ) and inner.type.get_canonical().kind in (
+            TypeKind.FLOAT,
+            TypeKind.DOUBLE,
+        ):
             return "int(%s)" % rendered
         return rendered
 
     def _is_char_type(self, t):
-        return t.get_canonical().kind in (TypeKind.CHAR_S, TypeKind.SCHAR, TypeKind.UCHAR)
+        return t.get_canonical().kind in (
+            TypeKind.CHAR_S,
+            TypeKind.SCHAR,
+            TypeKind.UCHAR,
+        )
 
     def _is_box(self, node):
         """True if `node` renders to a box/pointer (an `&x` or a pointer static)."""
@@ -591,21 +704,30 @@ class Transpiler:
                 # X = snprintf(buf, size, fmt, args...) -> buf = fmt % args; X = len(buf)
                 if rc and rc[0] == "snprintf" and len(rc[1]) >= 3:
                     buf = self.expr(rc[1][0])
-                    self.emit(indent, "%s = %s" % (buf, self._sprintf_rhs(rc[1][2], rc[1][3:])))
+                    self.emit(
+                        indent,
+                        "%s = %s"
+                        % (buf, self._sprintf_rhs(rc[1][2], rc[1][3:])),
+                    )
                     self.emit(indent, "%s = len(%s)" % (self.expr(ch[0]), buf))
                     return True
                 # buf[i] = 0  (C null-terminate on a char buffer) -> no-op
                 lc = self._unwrap(ch[0])
                 if lc.kind == CursorKind.ARRAY_SUBSCRIPT_EXPR:
                     base = self._unwrap(list(lc.get_children())[0])
-                    if base.kind == CursorKind.DECL_REF_EXPR \
-                            and pyname(base.spelling) in self.char_buffers:
+                    if (
+                        base.kind == CursorKind.DECL_REF_EXPR
+                        and pyname(base.spelling) in self.char_buffers
+                    ):
                         return True
         # sprintf(buf, fmt, args...) -> buf = fmt % (args,)  (combo/label headers)
         call = self._as_call(node)
         if call and call[0] == "sprintf" and len(call[1]) >= 2:
             buf = self.expr(call[1][0])
-            self.emit(indent, "%s = %s" % (buf, self._sprintf_rhs(call[1][1], call[1][2:])))
+            self.emit(
+                indent,
+                "%s = %s" % (buf, self._sprintf_rhs(call[1][1], call[1][2:])),
+            )
             return True
         # nk_edit_string(ctx, flags, buf, &len, max, filter) -> (ev, buf) = ...
         if call and call[0] == "nk_edit_string":
@@ -614,8 +736,11 @@ class Transpiler:
             if len(rest) >= 5:
                 flags, buf = self.expr(rest[0]), self.expr(rest[1])
                 mx, filt = self.expr(rest[3]), self.expr(rest[4])
-                self.emit(indent, "(_ev, %s) = nuklear.edit_string(%s, %s, len(%s), %s, %s)"
-                          % (buf, flags, buf, buf, mx, filt))
+                self.emit(
+                    indent,
+                    "(_ev, %s) = nuklear.edit_string(%s, %s, len(%s), %s, %s)"
+                    % (buf, flags, buf, buf, mx, filt),
+                )
                 return True
         return False
 
@@ -626,8 +751,11 @@ class Transpiler:
     def _norm_c_format(self, fmt_src):
         """Normalise a rendered C format-string literal to Python `%` form."""
         return self._CFMT.sub(
-            lambda m: "%" + m.group(1) + ("d" if m.group(2) in "iu" else m.group(2)),
-            fmt_src)
+            lambda m: (
+                "%" + m.group(1) + ("d" if m.group(2) in "iu" else m.group(2))
+            ),
+            fmt_src,
+        )
 
     def _sprintf_rhs(self, fmt_node, arg_nodes):
         """RHS for `buf = fmt % (args,)` from a (s)(n)printf's fmt + arg nodes."""
@@ -665,9 +793,12 @@ class Transpiler:
         # A leaf statement overlapping a parse error (unknown symbol from a
         # version-skewed example) is untrustworthy -- clang drops/mangles its
         # AST. Flag it. (Compound/if/for/while recurse so only the bad leaf goes.)
-        if k not in (CursorKind.COMPOUND_STMT, CursorKind.IF_STMT,
-                     CursorKind.FOR_STMT, CursorKind.WHILE_STMT) \
-                and self._has_parse_error(node):
+        if k not in (
+            CursorKind.COMPOUND_STMT,
+            CursorKind.IF_STMT,
+            CursorKind.FOR_STMT,
+            CursorKind.WHILE_STMT,
+        ) and self._has_parse_error(node):
             self.unsup(indent, node, "unknown symbol / parse error")
             return
         try:
@@ -698,9 +829,14 @@ class Transpiler:
                 ch = list(node.get_children())
                 self.emit(indent, "return " + (self.expr(ch[0]) if ch else ""))
                 return
-            if k in (CursorKind.CALL_EXPR, CursorKind.BINARY_OPERATOR,
-                     CursorKind.UNARY_OPERATOR, CursorKind.COMPOUND_ASSIGNMENT_OPERATOR,
-                     CursorKind.UNEXPOSED_EXPR, CursorKind.PAREN_EXPR):
+            if k in (
+                CursorKind.CALL_EXPR,
+                CursorKind.BINARY_OPERATOR,
+                CursorKind.UNARY_OPERATOR,
+                CursorKind.COMPOUND_ASSIGNMENT_OPERATOR,
+                CursorKind.UNEXPOSED_EXPR,
+                CursorKind.PAREN_EXPR,
+            ):
                 if self._special_stmt(indent, node):
                     return
                 call = self._as_call(node)
@@ -733,8 +869,10 @@ class Transpiler:
                 self.stmt(indent + 1, c)
         else:
             self.stmt(indent + 1, node)
-        if not any(self.out[i].strip() and not self.out[i].strip().startswith("#")
-                   for i in range(start, len(self.out))):
+        if not any(
+            self.out[i].strip() and not self.out[i].strip().startswith("#")
+            for i in range(start, len(self.out))
+        ):
             self.emit(indent + 1, "pass")
 
     def decl_stmt(self, indent, node):
@@ -759,12 +897,18 @@ class Transpiler:
             # arrays, keyed by element type: a `char[]` is a string buffer (str);
             # a scalar/string array (`int a[5]`, `const char *names[]`, `float
             # r[]`) is a Python list; anything else is unsupported.
-            if v.type.kind in (TypeKind.CONSTANTARRAY, TypeKind.INCOMPLETEARRAY,
-                               TypeKind.VARIABLEARRAY):
+            if v.type.kind in (
+                TypeKind.CONSTANTARRAY,
+                TypeKind.INCOMPLETEARRAY,
+                TypeKind.VARIABLEARRAY,
+            ):
                 elem = v.type.get_array_element_type()
                 strlit = self._array_init_node(v)
                 if self._is_char_type(elem):
-                    if strlit is not None and strlit.kind == CursorKind.STRING_LITERAL:
+                    if (
+                        strlit is not None
+                        and strlit.kind == CursorKind.STRING_LITERAL
+                    ):
                         self.emit(indent, "%s = %s" % (nm, self.expr(strlit)))
                     else:  # a char buffer (snprintf/edit_string target) -> str
                         self.emit(indent, '%s = ""' % nm)
@@ -787,7 +931,11 @@ class Transpiler:
                     self.undefined.add(nm)
             else:
                 # default-initialize by type
-                default = "0.0" if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE) else "0"
+                default = (
+                    "0.0"
+                    if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE)
+                    else "0"
+                )
                 self.emit(indent, "%s = %s" % (nm, default))
 
     def if_stmt(self, indent, node):
@@ -801,7 +949,11 @@ class Transpiler:
             if op:
                 target, callexpr = op
                 self.emit(indent, "%s = %s" % (target, callexpr))
-                self.emit(indent, "if %s:" % ("_changed" if target.startswith("(") else target))
+                self.emit(
+                    indent,
+                    "if %s:"
+                    % ("_changed" if target.startswith("(") else target),
+                )
                 self.body(indent, then)
                 if len(ch) > 2:
                     self.emit(indent, "else:")
@@ -886,13 +1038,19 @@ class Transpiler:
     # -- static-local persistence + box analysis ----------------------------
     def _analyze_statics(self, body):
         for c in body.walk_preorder():
-            if c.kind == CursorKind.VAR_DECL and c.storage_class == StorageClass.STATIC:
+            if (
+                c.kind == CursorKind.VAR_DECL
+                and c.storage_class == StorageClass.STATIC
+            ):
                 t = c.type
                 init = [x for x in c.get_children() if x.kind.is_expression()]
                 if t.kind == TypeKind.POINTER:
                     kind = "pointer"
-                elif t.kind in (TypeKind.CONSTANTARRAY, TypeKind.INCOMPLETEARRAY,
-                                TypeKind.VARIABLEARRAY):
+                elif t.kind in (
+                    TypeKind.CONSTANTARRAY,
+                    TypeKind.INCOMPLETEARRAY,
+                    TypeKind.VARIABLEARRAY,
+                ):
                     # NB: for `int a[5]` the size literal `5` is itself a child
                     # expression, so we can't just take the last expr -- find the
                     # real initializer (an init-list or string) explicitly.
@@ -909,9 +1067,14 @@ class Transpiler:
                     # `static struct nk_color c = {…}` -> a persisted instance,
                     # if we know the Python type and it has a brace initializer.
                     tag = t.get_declaration().spelling
-                    kind = ("struct" if tag in STRUCT_TYPE_MAP
-                            and init and self._unwrap(init[-1]).kind
-                            == CursorKind.INIT_LIST_EXPR else "bad")
+                    kind = (
+                        "struct"
+                        if tag in STRUCT_TYPE_MAP
+                        and init
+                        and self._unwrap(init[-1]).kind
+                        == CursorKind.INIT_LIST_EXPR
+                        else "bad"
+                    )
                 else:
                     kind = "scalar"
                 base = pyname(c.spelling)
@@ -963,10 +1126,17 @@ class Transpiler:
                     if init:
                         val = self.expr(init[-1])
                     else:
-                        val = "0.0" if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE) else "0"
+                        val = (
+                            "0.0"
+                            if v.type.kind in (TypeKind.FLOAT, TypeKind.DOUBLE)
+                            else "0"
+                        )
                     line = '_st["%s"] = [%s]' % (n, val)
                 elif kind == "array":
-                    line = '_st["%s"] = %s' % (n, self.expr(self._array_init_node(v)))
+                    line = '_st["%s"] = %s' % (
+                        n,
+                        self.expr(self._array_init_node(v)),
+                    )
                 elif kind == "list":
                     line = '_st["%s"] = %s' % (n, self._list_init(v))
                 elif kind == "struct":
@@ -975,7 +1145,10 @@ class Transpiler:
                     fields = [self.expr(e) for e in il.get_children()]
                     line = '_st["%s"] = %s(%s)' % (n, ctor, ", ".join(fields))
                 else:  # pointer
-                    line = '_st["%s"] = %s' % (n, self.expr(init[-1]) if init else "None")
+                    line = '_st["%s"] = %s' % (
+                        n,
+                        self.expr(init[-1]) if init else "None",
+                    )
                 self.emit(indent + 1, line)
                 self.static_live.add(n)
             except Unsupported:
@@ -985,9 +1158,16 @@ class Transpiler:
         """Python-list literal for a `static T a[N] = {…}` (or uninitialised)
         array of scalars/strings, zero-padded to the declared length."""
         t = decl.type
-        default = "0.0" if t.element_type.get_canonical().kind in (
-            TypeKind.FLOAT, TypeKind.DOUBLE) else \
-            ('""' if t.element_type.get_canonical().kind == TypeKind.POINTER else "0")
+        default = (
+            "0.0"
+            if t.element_type.get_canonical().kind
+            in (TypeKind.FLOAT, TypeKind.DOUBLE)
+            else (
+                '""'
+                if t.element_type.get_canonical().kind == TypeKind.POINTER
+                else "0"
+            )
+        )
         il = self._array_init_node(decl)
         elems = [self.expr(e) for e in il.get_children()] if il else []
         n = self._array_len(t) or len(elems)
@@ -999,7 +1179,9 @@ class Transpiler:
         arrays/lists/structs are the object itself (`_st[name]`)."""
         if name not in self.static_live:
             raise Unsupported("static %s not modelled" % name)
-        return ('_st["%s"][0]' if self.statics[name] == "scalar" else '_st["%s"]') % name
+        return (
+            '_st["%s"][0]' if self.statics[name] == "scalar" else '_st["%s"]'
+        ) % name
 
     def _static_key(self, node):
         """Resolve a DECL_REF node to its scope-unique static pykey, or None."""
@@ -1013,9 +1195,15 @@ def _clang_builtin_include():
     """Path to clang's builtin header dir (stddef.h/stdarg.h live here)."""
     import glob
     import subprocess
+
     try:
-        rd = subprocess.check_output(["clang", "-print-resource-dir"],
-                                     stderr=subprocess.DEVNULL).decode().strip()
+        rd = (
+            subprocess.check_output(
+                ["clang", "-print-resource-dir"], stderr=subprocess.DEVNULL
+            )
+            .decode()
+            .strip()
+        )
         inc = os.path.join(rd, "include")
         if os.path.exists(os.path.join(inc, "stddef.h")):
             return inc
@@ -1033,6 +1221,7 @@ def build_const_map():
     integer value with a trailing comment. Built by introspecting the installed
     package, so it only ever emits names that actually exist."""
     import enum
+
     cmap = {}
     try:
         import pynuklear as nk
@@ -1043,7 +1232,9 @@ def build_const_map():
         if isinstance(cls, type) and issubclass(cls, enum.Enum):
             for member in cls:
                 # member.name like WINDOW_BORDER -> NK_WINDOW_BORDER
-                cmap.setdefault("NK_" + member.name, "nk.%s.%s" % (cls_name, member.name))
+                cmap.setdefault(
+                    "NK_" + member.name, "nk.%s.%s" % (cls_name, member.name)
+                )
     return cmap
 
 
@@ -1065,10 +1256,15 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
     nkdir = os.path.join(root, "contrib", "nuklear")
-    defs = ["NK_INCLUDE_FIXED_TYPES", "NK_INCLUDE_STANDARD_IO",
-            "NK_INCLUDE_STANDARD_VARARGS", "NK_INCLUDE_DEFAULT_ALLOCATOR",
-            "NK_INCLUDE_VERTEX_BUFFER_OUTPUT", "NK_INCLUDE_FONT_BAKING",
-            "NK_INCLUDE_DEFAULT_FONT"]
+    defs = [
+        "NK_INCLUDE_FIXED_TYPES",
+        "NK_INCLUDE_STANDARD_IO",
+        "NK_INCLUDE_STANDARD_VARARGS",
+        "NK_INCLUDE_DEFAULT_ALLOCATOR",
+        "NK_INCLUDE_VERTEX_BUFFER_OUTPUT",
+        "NK_INCLUDE_FONT_BAKING",
+        "NK_INCLUDE_DEFAULT_FONT",
+    ]
     # The demo .c files are NOT standalone translation units -- in the real
     # build they're textually #included after the system headers and nuklear.h
     # (see main.c). Parsed alone, snprintf/atof/size_t/nk_* are all undeclared
@@ -1077,15 +1273,19 @@ def main():
     # context and #includes the demo file -- giving a complete, correct AST.
     src_abs = os.path.abspath(args.source)
     wrapper = "".join("#define %s\n" % d for d in defs)
-    wrapper += ("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n"
-                "#include <math.h>\n#include <stdarg.h>\n#include <limits.h>\n"
-                "#include <time.h>\n#include <assert.h>\n")
+    wrapper += (
+        "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n"
+        "#include <math.h>\n#include <stdarg.h>\n#include <limits.h>\n"
+        "#include <time.h>\n#include <assert.h>\n"
+    )
     wrapper += '#include "%s"\n' % os.path.join(nkdir, "nuklear.h")
     # LEN/MIN/MAX are defined in the Nuklear demos' own main.c (which #includes
     # these files); reproduce them so their uses parse.
-    wrapper += ("#define LEN(a) (sizeof(a)/sizeof((a)[0]))\n"
-                "#define MIN(a,b) ((a) < (b) ? (a) : (b))\n"
-                "#define MAX(a,b) ((a) > (b) ? (a) : (b))\n")
+    wrapper += (
+        "#define LEN(a) (sizeof(a)/sizeof((a)[0]))\n"
+        "#define MIN(a,b) ((a) < (b) ? (a) : (b))\n"
+        "#define MAX(a,b) ((a) > (b) ? (a) : (b))\n"
+    )
     wrapper += '#include "%s"\n' % src_abs
     cargs = ["-I", nkdir]
     # libclang via cindex doesn't auto-add clang's builtin header dir (stddef.h,
@@ -1095,16 +1295,22 @@ def main():
     if rdir:
         cargs += ["-isystem", rdir]
     index = ci.Index.create()
-    tu = index.parse("__gen_demo_wrapper__.c", args=cargs,
-                     unsaved_files=[("__gen_demo_wrapper__.c", wrapper)],
-                     options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD)
+    tu = index.parse(
+        "__gen_demo_wrapper__.c",
+        args=cargs,
+        unsaved_files=[("__gen_demo_wrapper__.c", wrapper)],
+        options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD,
+    )
     with open(args.source, "rb") as f:
         src = f.read()
 
     func = None
     for c in tu.cursor.walk_preorder():
-        if c.kind == CursorKind.FUNCTION_DECL and c.spelling == args.function \
-                and c.is_definition():
+        if (
+            c.kind == CursorKind.FUNCTION_DECL
+            and c.spelling == args.function
+            and c.is_definition()
+        ):
             func = c
     if func is None:
         sys.exit("function %r not found in %s" % (args.function, args.source))
@@ -1112,14 +1318,21 @@ def main():
     t = Transpiler(tu, src, build_const_map())
     try:
         from pynuklear import _nuklearc
-        t.bound = {n for n in dir(_nuklearc) if n.startswith(("nk_", "nkWrapper_"))}
+
+        t.bound = {
+            n for n in dir(_nuklearc) if n.startswith(("nk_", "nkWrapper_"))
+        }
     except Exception:
         t.bound = set()
     # Parse errors in the demo source itself (e.g. symbols from a newer upstream
     # example that the vendored nuklear.h lacks) -> flag the affected statements.
-    t.error_offsets = [d.location.offset for d in tu.diagnostics
-                       if d.severity >= ci.Diagnostic.Error and d.location.file
-                       and os.path.abspath(d.location.file.name) == src_abs]
+    t.error_offsets = [
+        d.location.offset
+        for d in tu.diagnostics
+        if d.severity >= ci.Diagnostic.Error
+        and d.location.file
+        and os.path.abspath(d.location.file.name) == src_abs
+    ]
     t.run(func)
 
     header = [
@@ -1131,8 +1344,11 @@ def main():
         "import pynuklear as nk",
         "",
         "",
-        "def %s(%s):" % (args.function,
-                         ", ".join(["nuklear"] + ["%s=0" % p for p in t.params])),
+        "def %s(%s):"
+        % (
+            args.function,
+            ", ".join(["nuklear"] + ["%s=0" % p for p in t.params]),
+        ),
     ]
     text = "\n".join(header + t.out) + "\n"
     if args.output:
@@ -1143,10 +1359,17 @@ def main():
 
     total = t.stmts
     cov = 100.0 * (total - t.unsupported) / total if total else 0.0
-    sys.stderr.write("\n[gen_demo] %s::%s -> %d statements, %d unsupported "
-                     "(%.0f%% transliterated)\n"
-                     % (os.path.basename(args.source), args.function,
-                        total, t.unsupported, cov))
+    sys.stderr.write(
+        "\n[gen_demo] %s::%s -> %d statements, %d unsupported "
+        "(%.0f%% transliterated)\n"
+        % (
+            os.path.basename(args.source),
+            args.function,
+            total,
+            t.unsupported,
+            cov,
+        )
+    )
 
 
 if __name__ == "__main__":
