@@ -78,37 +78,57 @@ def setToIdentityMatrix(stack):
 
 
 def translate(stack, x, y, z):
-    t = np.array([[1.0, 0.0, 0.0, x],
-                  [0.0, 1.0, 0.0, y],
-                  [0.0, 0.0, 1.0, z],
-                  [0.0, 0.0, 0.0, 1.0]], dtype=np.float32)
+    t = np.array(
+        [
+            [1.0, 0.0, 0.0, x],
+            [0.0, 1.0, 0.0, y],
+            [0.0, 0.0, 1.0, z],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
     _set_top(stack, _top(stack) @ t)
 
 
 def rotateX(stack, angleInRadians):
     c, s = math.cos(angleInRadians), math.sin(angleInRadians)
-    r = np.array([[1.0, 0.0, 0.0, 0.0],
-                  [0.0, c, -s, 0.0],
-                  [0.0, s, c, 0.0],
-                  [0.0, 0.0, 0.0, 1.0]], dtype=np.float32)
+    r = np.array(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, c, -s, 0.0],
+            [0.0, s, c, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
     _set_top(stack, _top(stack) @ r)
 
 
 def rotateY(stack, angleInRadians):
     c, s = math.cos(angleInRadians), math.sin(angleInRadians)
-    r = np.array([[c, 0.0, s, 0.0],
-                  [0.0, 1.0, 0.0, 0.0],
-                  [-s, 0.0, c, 0.0],
-                  [0.0, 0.0, 0.0, 1.0]], dtype=np.float32)
+    r = np.array(
+        [
+            [c, 0.0, s, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [-s, 0.0, c, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
     _set_top(stack, _top(stack) @ r)
 
 
 def rotateZ(stack, angleInRadians):
     c, s = math.cos(angleInRadians), math.sin(angleInRadians)
-    r = np.array([[c, -s, 0.0, 0.0],
-                  [s, c, 0.0, 0.0],
-                  [0.0, 0.0, 1.0, 0.0],
-                  [0.0, 0.0, 0.0, 1.0]], dtype=np.float32)
+    r = np.array(
+        [
+            [c, -s, 0.0, 0.0],
+            [s, c, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
     _set_top(stack, _top(stack) @ r)
 
 
@@ -139,7 +159,9 @@ def push_matrix(stack):
 
 def getCurrentMatrix(which):
     if which is MatrixStack.modelviewprojection:
-        return (_top(MatrixStack.projection)
-                @ _top(MatrixStack.view)
-                @ _top(MatrixStack.model))
+        return (
+            _top(MatrixStack.projection)
+            @ _top(MatrixStack.view)
+            @ _top(MatrixStack.model)
+        )
     return _top(which)

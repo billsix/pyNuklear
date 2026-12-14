@@ -35,8 +35,6 @@ from pynuklear.demo.glfw_opengl3.demoTriangle import Triangle
 from pynuklear.demo.overview import overview
 
 
-
-
 def demo():
     # Initialize the library
     if not glfw.init():
@@ -48,10 +46,10 @@ def demo():
     # for osx
     glfw.window_hint(glfw.OPENGL_FORWARD_COMPAT, gl.GL_TRUE)
 
-
     # Create a windowed mode window and its OpenGL context
     window = glfw.create_window(
-        1000, 1000, "pyNuklear demo - GLFW OpenGL3", None, None)
+        1000, 1000, "pyNuklear demo - GLFW OpenGL3", None, None
+    )
     if not window:
         glfw.terminate()
         sys.exit()
@@ -68,20 +66,16 @@ def demo():
 
     # Install a key handler
 
-
     def on_key(window, key, scancode, action, mods):
         if key == glfw.KEY_ESCAPE and action == glfw.PRESS:
             glfw.set_window_should_close(window, 1)
 
-
     glfw.set_key_callback(window, on_key)
-
 
     gl.glClearColor(0.1, 0.18, 0.24, 1.0)
     gl.glEnable(gl.GL_DEPTH_TEST)
     gl.glClearDepth(1.0)
     gl.glDepthFunc(gl.GL_LEQUAL)
-
 
     class Camera:
         def __init__(self):
@@ -92,15 +86,13 @@ def demo():
             self.rotationX = 0.0
             self.rotationY = 0.0
 
-
     camera = Camera()
 
     triangle = Triangle()
     triangle.prepareToRender()
 
     # does python have static local variables?  this declaration is way too far away from use
-    #property = ctypes.c_int(20)
-
+    # property = ctypes.c_int(20)
 
     # Loop until the user closes the window.  For headless smoke-testing, set
     # PYNUKLEAR_DEMO_MAX_FRAMES=N to render N frames and exit cleanly.
@@ -129,10 +121,9 @@ def demo():
         ms.setToIdentityMatrix(ms.MatrixStack.projection)
 
         # set the projection matrix to be perspective
-        ms.perspective(fov=45.0,
-                       aspectRatio=width / height,
-                       nearZ=0.1,
-                       farZ=10000.0)
+        ms.perspective(
+            fov=45.0, aspectRatio=width / height, nearZ=0.1, farZ=10000.0
+        )
 
         # get input from keyboard for camera movement
         if not nuklear.item_is_any_active():
@@ -153,14 +144,9 @@ def demo():
 
         # move the camera to the correct position, which means
         # updating the view stack
-        ms.rotateX(ms.MatrixStack.view,
-                   camera.rotationX)
-        ms.rotateY(ms.MatrixStack.view,
-                   -camera.rotationY)
-        ms.translate(ms.MatrixStack.view,
-                     -camera.x,
-                     -camera.y,
-                     -camera.z)
+        ms.rotateX(ms.MatrixStack.view, camera.rotationX)
+        ms.rotateY(ms.MatrixStack.view, -camera.rotationY)
+        ms.translate(ms.MatrixStack.view, -camera.x, -camera.y, -camera.z)
 
         # render the models
 
@@ -169,84 +155,87 @@ def demo():
         MAX_VERTEX_BUFFER = 512 * 1024
         MAX_ELEMENT_BUFFER = 128 * 1024
 
-        if(nuklear.begin(title="Demonstration",
-                         bounds=nk.Rect(10.0, 10.0, 230.0, 250.0),
-                         flags=nk.PanelFlags.WINDOW_BORDER.value
-                         | nk.PanelFlags.WINDOW_MOVABLE.value
-                         | nk.PanelFlags.WINDOW_SCALABLE.value
-                         | nk.PanelFlags.WINDOW_MINIMIZABLE.value
-                         | nk.PanelFlags.WINDOW_TITLE.value)):
-
-            nuklear.layout_row_static(height=30.0,
-                                      item_width=80,
-                                      columns=5)
+        if nuklear.begin(
+            title="Demonstration",
+            bounds=nk.Rect(10.0, 10.0, 230.0, 250.0),
+            flags=nk.PanelFlags.WINDOW_BORDER.value
+            | nk.PanelFlags.WINDOW_MOVABLE.value
+            | nk.PanelFlags.WINDOW_SCALABLE.value
+            | nk.PanelFlags.WINDOW_MINIMIZABLE.value
+            | nk.PanelFlags.WINDOW_TITLE.value,
+        ):
+            nuklear.layout_row_static(height=30.0, item_width=80, columns=5)
             if nuklear.button_label(title="button"):
-                print('button pressed')
+                print("button pressed")
 
-            nuklear.layout_row_dynamic(height=30.0,
-                                       columns=2)
+            nuklear.layout_row_dynamic(height=30.0, columns=2)
 
-            if nuklear.option_label(label="easy",
-                                    active=op == 0):
-                                        op = 0
-            if nuklear.option_label(label="hard",
-                                    active=op == 1):
-                                        op = 1
+            if nuklear.option_label(label="easy", active=op == 0):
+                op = 0
+            if nuklear.option_label(label="hard", active=op == 1):
+                op = 1
 
-            nuklear.layout_row_dynamic(height=25.0,
-                                       columns=1)
+            nuklear.layout_row_dynamic(height=25.0, columns=1)
 
-            prop = nuklear.property_int(name="Compression:",
-                                        minV=0,
-                                        val=prop,
-                                        maxV=100,
-                                        step=10,
-                                        inc_per_pixel=1)
+            prop = nuklear.property_int(
+                name="Compression:",
+                minV=0,
+                val=prop,
+                maxV=100,
+                step=10,
+                inc_per_pixel=1,
+            )
 
-            nuklear.layout_row_dynamic(height=20.0,
-                                       columns=1)
-            nuklear.label(text="background:",
-                          alignment=nk.TextAlign.TEXT_LEFT)
+            nuklear.layout_row_dynamic(height=20.0, columns=1)
+            nuklear.label(text="background:", alignment=nk.TextAlign.TEXT_LEFT)
 
-            nuklear.layout_row_dynamic(height=25.0,
-                                       columns=1)
-            if nuklear.combo_begin_color(color=nuklear.rgb_cf(background),
-                                         size=nk.Vec2(nuklear.widget_width(),
-                                                                     400)):
-                nuklear.layout_row_dynamic(height=120.0,
-                                           columns=1)
-                background = nuklear.color_picker(color=background,
-                                                  format=nk.ColorFormat.RGBA)
+            nuklear.layout_row_dynamic(height=25.0, columns=1)
+            if nuklear.combo_begin_color(
+                color=nuklear.rgb_cf(background),
+                size=nk.Vec2(nuklear.widget_width(), 400),
+            ):
+                nuklear.layout_row_dynamic(height=120.0, columns=1)
+                background = nuklear.color_picker(
+                    color=background, format=nk.ColorFormat.RGBA
+                )
 
-                nuklear.layout_row_dynamic(height=25.0,
-                                           columns=1)
-                background.r = nuklear.propertyf(name="#R:",
-                                                 minVal=0.0,
-                                                 val=background.r,
-                                                 maxVal=1.0,
-                                                 step=0.01,
-                                                 inc_per_pixel=0.005)
-                background.g = nuklear.propertyf(name="#G:",
-                                                 minVal=0.0,
-                                                 val=background.g,
-                                                 maxVal=1.0,
-                                                 step=0.01,
-                                                 inc_per_pixel=0.005)
-                background.b = nuklear.propertyf(name="#B:",
-                                                 minVal=0.0,
-                                                 val=background.b,
-                                                 maxVal=1.0,
-                                                 step=0.01,
-                                                 inc_per_pixel=0.005)
-                background.a = nuklear.propertyf(name="#A:",
-                                                 minVal=0.0,
-                                                 val=background.a,
-                                                 maxVal=1.0,
-                                                 step=0.01,
-                                                 inc_per_pixel=0.005)
+                nuklear.layout_row_dynamic(height=25.0, columns=1)
+                background.r = nuklear.propertyf(
+                    name="#R:",
+                    minVal=0.0,
+                    val=background.r,
+                    maxVal=1.0,
+                    step=0.01,
+                    inc_per_pixel=0.005,
+                )
+                background.g = nuklear.propertyf(
+                    name="#G:",
+                    minVal=0.0,
+                    val=background.g,
+                    maxVal=1.0,
+                    step=0.01,
+                    inc_per_pixel=0.005,
+                )
+                background.b = nuklear.propertyf(
+                    name="#B:",
+                    minVal=0.0,
+                    val=background.b,
+                    maxVal=1.0,
+                    step=0.01,
+                    inc_per_pixel=0.005,
+                )
+                background.a = nuklear.propertyf(
+                    name="#A:",
+                    minVal=0.0,
+                    val=background.a,
+                    maxVal=1.0,
+                    step=0.01,
+                    inc_per_pixel=0.005,
+                )
 
-                gl.glClearColor(background.r, background.g,
-                                background.b, background.a)
+                gl.glClearColor(
+                    background.r, background.g, background.b, background.a
+                )
 
                 nuklear.combo_end()
 
@@ -254,16 +243,16 @@ def demo():
 
         overview(nuklear)
 
-        nkglfw3.glfw3_render(nk.AntiAliasing.ON.value,
-                             MAX_VERTEX_BUFFER, MAX_ELEMENT_BUFFER)
+        nkglfw3.glfw3_render(
+            nk.AntiAliasing.ON.value, MAX_VERTEX_BUFFER, MAX_ELEMENT_BUFFER
+        )
 
         # done with frame, flush and swap buffers
         # Swap front and back buffers
         glfw.swap_buffers(window)
 
-
     glfw.terminate()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     demo()

@@ -40,10 +40,9 @@ class Triangle:
         pass
 
     def prepareToRender(self):
-        vertices = np.array([-0.6,  -0.4,  0.0,
-                             0.6,   -0.4,  0.0,
-                             0,     0.6,   0.0],
-                            dtype=np.float32)
+        vertices = np.array(
+            [-0.6, -0.4, 0.0, 0.6, -0.4, 0.0, 0, 0.6, 0.0], dtype=np.float32
+        )
 
         self.numberOfVertices = np.size(vertices) // floatsPerVertex
 
@@ -52,10 +51,10 @@ class Triangle:
 
         # initialize shaders
 
-        with open(os.path.join(pwd, 'triangle.vert'), 'r') as f:
+        with open(os.path.join(pwd, "triangle.vert"), "r") as f:
             vs = shaders.compileShader(f.read(), gl.GL_VERTEX_SHADER)
 
-        with open(os.path.join(pwd, 'triangle.frag'), 'r') as f:
+        with open(os.path.join(pwd, "triangle.frag"), "r") as f:
             fs = shaders.compileShader(f.read(), gl.GL_FRAGMENT_SHADER)
 
         self.shader = shaders.compileProgram(vs, fs)
@@ -66,20 +65,19 @@ class Triangle:
         vbo = gl.glGenBuffers(1)
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, vbo)
 
-        position = gl.glGetAttribLocation(self.shader, 'position')
+        position = gl.glGetAttribLocation(self.shader, "position")
         gl.glEnableVertexAttribArray(position)
 
-        gl.glVertexAttribPointer(position,
-                                 floatsPerVertex,
-                                 gl.GL_FLOAT,
-                                 False,
-                                 0,
-                                 ctypes.c_void_p(0))
+        gl.glVertexAttribPointer(
+            position, floatsPerVertex, gl.GL_FLOAT, False, 0, ctypes.c_void_p(0)
+        )
 
-        gl.glBufferData(gl.GL_ARRAY_BUFFER,
-                        glfloat_size * np.size(vertices),
-                        vertices,
-                        gl.GL_STATIC_DRAW)
+        gl.glBufferData(
+            gl.GL_ARRAY_BUFFER,
+            glfloat_size * np.size(vertices),
+            vertices,
+            gl.GL_STATIC_DRAW,
+        )
 
         # reset VAO/VBO to default
         gl.glBindVertexArray(0)
@@ -88,23 +86,20 @@ class Triangle:
     def render(self):
         with ms.push_matrix(ms.MatrixStack.model):
             # rotate the triangle along the positive z axis
-            ms.translate(ms.MatrixStack.model,
-                         math.sin(glfw.get_time()),
-                         0,
-                         0)
+            ms.translate(ms.MatrixStack.model, math.sin(glfw.get_time()), 0, 0)
             ms.rotateZ(ms.MatrixStack.model, glfw.get_time())
 
             gl.glUseProgram(self.shader)
             gl.glBindVertexArray(self.vao)
 
-            gl.glUniformMatrix4fv(self.mvpMatrixLoc,
-                                  1,
-                                  gl.GL_TRUE,
-                                  np.ascontiguousarray(
-                                      ms.getCurrentMatrix(
-                                          ms.MatrixStack.modelviewprojection),
-                                      dtype=np.float32))
-            gl.glDrawArrays(gl.GL_TRIANGLES,
-                            0,
-                            self.numberOfVertices)
+            gl.glUniformMatrix4fv(
+                self.mvpMatrixLoc,
+                1,
+                gl.GL_TRUE,
+                np.ascontiguousarray(
+                    ms.getCurrentMatrix(ms.MatrixStack.modelviewprojection),
+                    dtype=np.float32,
+                ),
+            )
+            gl.glDrawArrays(gl.GL_TRIANGLES, 0, self.numberOfVertices)
             gl.glBindVertexArray(0)

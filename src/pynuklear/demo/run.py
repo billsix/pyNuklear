@@ -11,6 +11,7 @@ every frame -- the immediate-mode equivalent of Nuklear's own demo `main.c`.
 
 Headless smoke test: set PYNUKLEAR_DEMO_MAX_FRAMES=N to render N frames and exit.
 """
+
 import ctypes
 import importlib
 import os
@@ -64,6 +65,7 @@ def run(name="overview"):
     def on_key(win, key, scancode, action, mods):
         if key == glfw.KEY_ESCAPE and action == glfw.PRESS:
             glfw.set_window_should_close(win, True)
+
     glfw.set_key_callback(window, on_key)
 
     gl.glClearColor(0.10, 0.18, 0.24, 1.0)
@@ -83,8 +85,9 @@ def run(name="overview"):
 
         demo_fn(nuklear)
 
-        nkglfw3.glfw3_render(nk.AntiAliasing.ON.value,
-                             MAX_VERTEX_BUFFER, MAX_ELEMENT_BUFFER)
+        nkglfw3.glfw3_render(
+            nk.AntiAliasing.ON.value, MAX_VERTEX_BUFFER, MAX_ELEMENT_BUFFER
+        )
         glfw.swap_buffers(window)
 
     glfw.terminate()
