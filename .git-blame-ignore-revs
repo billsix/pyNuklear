@@ -1,0 +1,5 @@
+# Formatting-only commits for `git blame --ignore-revs-file .git-blame-ignore-revs`
+# (or `git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
+# Apply ruff format (80 columns) to the whole repository
+36e38fb7cfef3d349c1355c497681ecb4bc417e3
